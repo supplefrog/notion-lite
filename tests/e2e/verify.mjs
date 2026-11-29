@@ -208,23 +208,28 @@ async function verifyContrast(page, surface) {
     const canvas = parse(token("--bg-canvas"));
     const elevated = parse(token("--bg-elevated"));
     const hover = parse(token("--bg-hover"));
+    const subtle = parse(token("--bg-subtle"));
+    // Blur, saturation and the brightness step keep black and white at the
+    // channel bounds. Test them even when a scrim would soften the backdrop.
     const worstBackdrop = parse(dark ? "#FFFFFF" : "#000000");
-    const curtain = over(parse(token("--drawer-scrim")), worstBackdrop);
-    // Saturation leaves the achromatic bound unchanged. Include the drawer's
-    // brightness step and a grain allowance before checking translucent paint.
-    const drawerBackdrop = curtain.map((value, index) => index === 3 ? value :
-      Math.min(255, value * (dark ? 1.08 : 1.04)));
-    const glass = layer(stops(token("--drawer-surface")), [drawerBackdrop])
-      .map((bg) => over(dark ? [255, 255, 255, .026] : [0, 0, 0, .026], bg));
-    const chrome = layer(stops(token("--glass-face")), [worstBackdrop]);
-    const viewport = over(parse(token("--bg-backdrop")), worstBackdrop);
-    const sheet = layer(stops(token("--glass-face")), [viewport]);
+    const chamfer = layer(stops(token("--glass-chamfer")), [worstBackdrop]);
+    const grain = [...worstBackdrop.slice(0, 3), .04];
+    const frosted = (face) => layer([grain], layer(stops(token(face)), chamfer));
+    const glass = frosted("--drawer-surface");
+    const chrome = frosted("--glass-face");
+    const sheet = chrome;
     const cards = stops(token("--card-face"));
-    const topbar = layer(stops(token("--topbar-surface")), [worstBackdrop]);
+    const topbar = frosted("--topbar-surface");
     const selection = stops(token("--nav-selection"));
     const well = (selector, backgrounds) => layer([parse(style(selector).backgroundColor)], backgrounds);
     const dialog = ".dialog[open]";
 
+    function action(selector) {
+      const colors = paint(selector);
+      const hovered = colors.map((color) =>
+        color.map((channel, index) => index === 3 ? channel : Math.min(255, channel * 1.06)));
+      actual(selector, [...colors, ...hovered]);
+    }
     function dialogChrome() {
       actual(`${dialog} .dialog-header h2`, sheet);
       actual(`${dialog} .dialog-header button`, [...sheet, hover]);
@@ -232,7 +237,7 @@ async function verifyContrast(page, surface) {
     function formControls() {
       actual(`${dialog} label`, sheet);
       actual(`${dialog} input`, well(`${dialog} input`, sheet));
-      actual(`${dialog} .primary`, paint(`${dialog} .primary`));
+      action(`${dialog} .primary`);
       actual(`${dialog} .button:not(.primary)`, [...cards, hover]);
     }
     if (surface === "reader") {
@@ -241,15 +246,21 @@ async function verifyContrast(page, surface) {
       actual(".preserved-label", cards);
       actual(".preserved-card", cards);
       actual(".preserved-footer", cards);
+      actual(".prose pre code", cards);
       actual(".sync-indicator", [canvas, ...topbar]);
       actual(".breadcrumb", [canvas, ...topbar]);
       actual(".topbar .icon-button", [canvas, hover, ...topbar]);
       actual(".thumb-dock .dock-edit", [...chrome, hover]);
-      actual(".dock-capture", paint(".dock-capture"));
+      action(".dock-capture");
       check("Prose links", parse(token("--accent-text")), [canvas, elevated]);
+    } else if (surface === "tasks") {
+      actual(".todo:has(input:not(:checked)) .todo-text", [canvas]);
+      actual(".todo:has(input:checked) .todo-text", [canvas]);
+      check("Checked task mark", parse(style(".todo input:checked + svg").stroke),
+        [parse(style(".todo input:checked", "::before").backgroundColor)]);
     } else if (surface === "drawer") {
       actual(".workspace-name", glass);
-      actual(".sidebar-search button", well(".sidebar-search button", glass));
+      actual(".sidebar-search button", [...well(".sidebar-search button", glass), subtle]);
       actual(".tree-link:not([aria-current])", [...glass, hover]);
       actual(".tree-link:not([aria-current]) .page-icon", [...glass, hover]);
       actual(".tree-link[aria-current]", selection);
@@ -283,9 +294,9 @@ async function verifyContrast(page, surface) {
       actual(".search-results li[aria-selected='true'] small", selection);
       actual(".search-results li[aria-selected='false'] small", [...sheet, hover]);
     } else if (surface === "desktop") {
-      actual(".sidebar-search kbd", well(".sidebar-search button", glass));
+      actual(".sidebar-search kbd", [...well(".sidebar-search button", glass), subtle]);
       actual(".mode-track > span:nth-child(2)", selection);
-      actual(".mode-track > span:nth-child(3)", well(".mode-track", [...topbar, canvas]));
+      actual(".mode-track > span:nth-child(3)", [...well(".mode-track", [...topbar, canvas]), subtle]);
       actual(".page-menu-items button", [...chrome, hover]);
       actual(".page-menu-items .danger", [...chrome, hover]);
     }
@@ -329,6 +340,12 @@ async function verifyGlassContrast(page) {
     await page.locator(".search-results li[aria-selected='false'] small").first().waitFor();
     ratios.push(await verifyContrast(page, "search"));
     await button(page.getByRole("dialog", { name: "Search notes" }), "Close").tap();
+    await button(page, "Open navigation").tap();
+    const expandInbox = button(navigation(page), "Expand 1. Inbox");
+    if (await expandInbox.count()) await expandInbox.tap();
+    await openNote(page, "To Do");
+    ratios.push(await verifyContrast(page, "tasks"));
+    await openNote(page, "Protocols");
     minimum[scheme] = Math.min(...ratios);
   }
   await page.setViewportSize(desktop.viewport);

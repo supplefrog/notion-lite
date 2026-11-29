@@ -113,6 +113,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   position: absolute;
   z-index: -1;
   inset: 0;
+  border-top: 1px solid var(--glass-edge);
   background: var(--bg-elevated);
   box-shadow: var(--topbar-depth);
   pointer-events: none;
@@ -224,26 +225,22 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   background: var(--bg-sidebar);
+  border-block-start: 1px solid var(--glass-edge);
   border-inline-end: 1px solid var(--glass-edge);
   border-start-end-radius: 18px;
   border-end-end-radius: 18px;
-  box-shadow: var(--drawer-depth);
   padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
   transform: translate3d(calc(-100% + 100% * var(--drawer-progress, 0)), 0, 0);
   transition: transform var(--dur-drawer) var(--ease-settle);
   touch-action: pan-y pinch-zoom;
 }
-.sidebar::before, .sidebar::after {
+.sidebar::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  box-shadow: var(--drawer-cast);
   pointer-events: none;
-}
-.sidebar::before { box-shadow: var(--drawer-cast); }
-.sidebar::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23888888' filter='url(%23grain)' d='M0 0h128v128H0z'/%3E%3C/svg%3E");
-  opacity: .026;
 }
 .sidebar[data-open="false"] { pointer-events: none; }
 .app-shell[data-mobile="true"][data-sidebar="true"] { --drawer-progress: 1; }
@@ -331,7 +328,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   width: 3px;
   border-radius: 3px;
   background: var(--nav-rail);
-  box-shadow: var(--nav-rail-glow);
   pointer-events: none;
 }
 .tree-link {
@@ -378,8 +374,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--glass-thumb);
-  box-shadow: var(--thumb-depth);
+  background: var(--toggle-face);
+  box-shadow: var(--toggle-depth);
   transform: translateX(11px);
   transition: transform var(--dur-theme) var(--ease-detent);
 }
@@ -494,14 +490,12 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   inset: 12px;
   border: 1px solid var(--ink-secondary);
   border-radius: 5px;
-  background: var(--well-face);
-  box-shadow: var(--well-depth);
+  background: var(--bg-subtle);
   transition: background-color var(--dur-micro), border-color var(--dur-micro), scale var(--dur-ui) var(--ease-settle);
 }
 .todo input:checked::before {
-  background: var(--action-face);
-  border-color: var(--glass-edge);
-  box-shadow: var(--action-depth);
+  background: var(--action-fill);
+  border-color: transparent;
 }
 .todo-control svg {
   position: absolute;
@@ -668,15 +662,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   transform: translateY(0);
   transition: transform var(--dur-ui) var(--ease-detent), opacity var(--dur-ui);
 }
-.dock-capture::before {
-  content: "";
-  position: absolute;
-  inset: 3px 8px auto;
-  height: 9px;
-  border-radius: 50%;
-  background: linear-gradient(176deg, #f5ecffd9, #e1d2ff52 43%, transparent 80%);
-  pointer-events: none;
-}
 .dock-capture:not(:disabled):active { transform: translateY(2px) scale(.9); scale: 1; }
 .thumb-dock .icon-button svg { width: 21px; height: 21px; }
 .dock-edit svg { position: absolute; transition: opacity var(--dur-ui), transform var(--dur-ui) var(--ease-settle); }
@@ -835,34 +820,29 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
     background: var(--bg-hover);
   }
   :is(.primary, .dock-capture, .format-done):not(:disabled):hover {
-    box-shadow: var(--action-depth), 0 0 0 3px var(--accent-soft);
+    filter: brightness(1.06);
   }
-  .mode-switch:not(:disabled):hover .mode-track, .sidebar-search button:hover { border-color: var(--accent); }
+  .mode-switch:not(:disabled):hover .mode-track, .sidebar-search button:hover {
+    background-color: var(--bg-subtle);
+  }
   .tree-row:hover .tree-actions { opacity: 1; pointer-events: auto; }
-  :is(.todo input, select):not(:disabled):hover { background-color: var(--bg-hover); }
+  .todo input:not(:disabled, :checked):hover::before, select:not(:disabled):hover {
+    background-color: var(--bg-hover);
+  }
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .sidebar {
-    background: var(--drawer-surface);
-    -webkit-backdrop-filter: var(--drawer-optics);
-    backdrop-filter: var(--drawer-optics);
-  }
-  .dialog:not(.lightbox) {
-    background: var(--glass-face);
-    -webkit-backdrop-filter: blur(30px) saturate(160%);
-    backdrop-filter: blur(30px) saturate(160%);
-  }
-  :is(.thumb-dock, .formatting-bar, .page-menu-items) {
-    background: var(--glass-face);
-    -webkit-backdrop-filter: blur(20px) saturate(145%);
-    backdrop-filter: blur(20px) saturate(145%);
-  }
+  :is(.sidebar, .dialog:not(.lightbox), .thumb-dock, .formatting-bar, .page-menu-items),
   .topbar::before {
-    background: var(--topbar-surface);
-    -webkit-backdrop-filter: blur(20px) saturate(155%);
-    backdrop-filter: blur(20px) saturate(155%);
+    border-color: transparent;
+    /* The grain stays sharp above the diffused scene, and the chamfer extends to the border. */
+    background: var(--glass-grain) padding-box, var(--frost-face, var(--glass-face)) padding-box,
+      var(--glass-chamfer) border-box;
+    -webkit-backdrop-filter: var(--glass-optics);
+    backdrop-filter: var(--glass-optics);
   }
+  .sidebar { --frost-face: var(--drawer-surface); }
+  .topbar::before { --frost-face: var(--topbar-surface); }
 }
 
 @media (max-width: 899.98px) {
@@ -907,8 +887,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
     width: 34px;
     height: 4px;
     border-radius: 4px;
-    background: var(--glass-thumb);
-    box-shadow: var(--thumb-depth);
+    background: var(--grabber-fill);
     transform: translateX(-50%);
   }
   .lightbox .sheet-grabber { display: none; }

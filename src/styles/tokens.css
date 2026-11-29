@@ -18,36 +18,30 @@
   --chip-ink: var(--accent-text);
   --accent-soft: rgba(84, 90, 239, 0.12);
   --accent-ink: #FFFFFF;
-  --action-face: radial-gradient(ellipse at 30% 0%, #6659C1, #4B40AF 52%, #392983 100%);
-  --action-depth: inset 0 1px 0 #ede6ffad, inset 0 -3px 5px #28165b70,
-    0 2px 3px #36245b55, 0 5px 14px #6449d94f;
-  --drawer-optics: blur(36px) saturate(185%) brightness(1.04);
-  --drawer-surface: linear-gradient(145deg, rgba(255, 255, 255, .90) 0%, rgba(232, 239, 252, .79) 31%,
-    rgba(247, 248, 255, .77) 55%, rgba(231, 229, 248, .81) 80%, rgba(246, 249, 255, .90) 100%);
-  --drawer-depth: inset 0 1px 0 #fff, inset -1px 0 0 #fff, inset -4px 0 8px #b3bcdd63,
-    inset 0 -1px 0 #fffb;
-  --drawer-cast: 4px 0 10px #4d598331, 18px 11px 44px #303b6436;
-  --glass-rim: #ffffffec;
-  --glass-edge: #a8b4cf81;
-  --glass-depth: inset 0 1px 0 var(--glass-rim), inset 0 -3px 6px #a7b6df47,
-    0 2px 5px #53668e22, 0 12px 28px #43538033;
-  --glass-face: linear-gradient(145deg, rgba(255, 255, 255, .98), rgba(235, 240, 252, .94) 50%,
-    rgba(246, 245, 254, .92) 73%, rgba(224, 231, 249, .94));
-  --card-face: linear-gradient(151deg, #FFFFFF, #F0F2FA 70%, #EDF0F9);
-  --card-depth: inset 0 1px 0 var(--glass-rim), 0 2px 3px #49577f13, 0 6px 16px #52608316;
-  --well-face: rgba(205, 216, 242, .32);
-  --well-edge: #8d9abd;
-  --well-depth: inset 0 2px 5px #33477836, inset 0 -1px 0 var(--glass-rim), 0 1px 0 #fff9;
-  --glass-thumb: radial-gradient(ellipse at 33% 25%, #fff 0%, #f5f7ff 38%, #cbd4f1 74%, #adbade 100%);
-  --thumb-depth: inset 0 1px 0 #fffd, inset 0 -1px 2px #47569838, 0 2px 4px #3c477d59;
-  --nav-selection: linear-gradient(161deg, #ECEBFF 5%, #D2D8FA 50%, #DAD4F5 78%, #E7E9FD);
-  --nav-depth: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 #a6aed58c, inset 0 -3px 6px #777ec629,
-    0 2px 5px #53669635;
+  --action-face: linear-gradient(#5850AD, var(--action-fill));
+  --action-depth: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 3px rgba(28, 24, 59, .26);
+  --glass-optics: blur(48px) saturate(120%) brightness(1.02);
+  --drawer-surface: linear-gradient(rgba(250, 250, 249, .91), rgba(228, 232, 242, .86));
+  --drawer-cast: 2px 0 5px rgba(34, 42, 64, .16), 14px 9px 40px rgba(42, 48, 73, .14);
+  --glass-grain: url("./acid-etch.svg");
+  --glass-chamfer: linear-gradient(rgba(255, 255, 255, .74), rgba(255, 255, 255, .18));
+  --glass-edge: rgba(37, 44, 63, .12);
+  --glass-depth: 0 2px 4px rgba(34, 42, 64, .14), 0 12px 34px rgba(50, 56, 83, .13);
+  --glass-face: linear-gradient(rgba(252, 252, 250, .96), rgba(232, 235, 244, .92));
+  --card-face: linear-gradient(#FDFDFE, #F0F2F8);
+  --card-depth: 0 1px 2px rgba(42, 50, 76, .08);
+  --well-face: rgba(71, 83, 118, .07);
+  --well-edge: #A9B0C3;
+  --well-depth: inset 0 2px 4px rgba(40, 48, 74, .13);
+  --toggle-face: linear-gradient(#F7F8FA, #D7DCE6);
+  --toggle-depth: 0 1px 3px rgba(34, 42, 64, .30);
+  --grabber-fill: #868D9C;
+  --nav-selection: linear-gradient(#DFE2F7, #D5D9F0);
+  --nav-depth: inset 0 1px 0 rgba(255, 255, 255, .62);
   --nav-current-ink: var(--ink-primary);
   --nav-rail: var(--accent);
-  --nav-rail-glow: 0 0 8px rgba(84, 90, 239, 0.30);
-  --topbar-surface: linear-gradient(180deg, rgba(253, 254, 255, .96), rgba(235, 240, 251, .90));
-  --topbar-depth: inset 0 -1px 0 var(--glass-rim), 0 1px 0 #8f9fc848, 0 5px 16px #44558126;
+  --topbar-surface: linear-gradient(rgba(252, 252, 251, .96), rgba(242, 244, 250, .94));
+  --topbar-depth: 0 1px 2px rgba(34, 42, 64, .10), 0 6px 18px rgba(50, 56, 83, .09);
   --status-ok: #23744B;
   --status-warn: #9E5D12;
   --status-danger: #B83232;
@@ -110,35 +104,28 @@
   --accent-text: #BDC0FF;
   --chip-ink: #B6BBFF;
   --accent-soft: rgba(138, 144, 255, 0.18);
-  --action-face: radial-gradient(ellipse at 29% 0%, #6F61C7, #4D3EBA 48%, #35217E 100%);
-  --action-depth: inset 0 1px 0 #ddd1ffb8, inset 0 -3px 6px #231553c7,
-    0 2px 4px #0805139c, 0 4px 18px #7660ff70;
-  --drawer-optics: blur(40px) saturate(195%) brightness(1.08);
-  --drawer-surface: linear-gradient(148deg, rgba(49, 56, 79, .87) 0%, rgba(35, 41, 61, .80) 25%,
-    rgba(18, 22, 37, .69) 48%, rgba(30, 32, 59, .75) 72%, rgba(16, 19, 32, .70) 100%);
-  --drawer-depth: inset 0 1px 0 #e4e9ff65, inset -1px 0 0 #b2bdff76,
-    inset -4px 0 8px #929fe32b, inset 0 -1px 0 #8f9ace42;
-  --drawer-cast: 4px 0 10px #0007, 18px 10px 46px #01030ba8;
-  --glass-rim: #d4dbff63;
-  --glass-edge: #a3b0ef3d;
-  --glass-depth: inset 0 1px 0 var(--glass-rim), inset 0 -3px 7px #8e86ef24,
-    0 3px 6px #0007, 0 14px 30px #0008;
-  --glass-face: linear-gradient(145deg, rgba(50, 56, 78, .94), rgba(28, 31, 46, .90) 48%,
-    rgba(33, 33, 58, .88) 75%, rgba(22, 24, 39, .92));
-  --card-face: linear-gradient(151deg, #242837, #191C29 60%, #151824);
-  --card-depth: inset 0 1px 0 #c4ceff37, 0 2px 4px #0006, 0 8px 20px #0003;
-  --well-face: rgba(7, 9, 18, .49);
-  --well-edge: #6F7894;
-  --well-depth: inset 0 2px 6px #01020abd, inset 0 -1px 0 #bdc7ff36, 0 1px 0 #d1d9ff20;
-  --glass-thumb: radial-gradient(ellipse at 33% 23%, #f6f5ff 0%, #d5dbfa 34%, #8e9ac9 71%, #65709e 100%);
-  --thumb-depth: inset 0 1px 0 #fff9, inset 0 -1px 2px #34305e8c, 0 2px 4px #01021a99;
-  --nav-selection: linear-gradient(161deg, #4D559B 0%, #383D78 35%, #2B305B 68%, #454284 100%);
-  --nav-depth: inset 0 1px 0 #d2d8ff87, inset 0 -1px 0 #a3a8ff49, inset 0 -3px 7px #11163c79,
-    0 2px 6px #07091b78;
+  --action-face: linear-gradient(#6057B5, var(--action-fill));
+  --action-depth: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 3px rgba(0, 0, 0, .52);
+  --glass-optics: blur(52px) saturate(125%) brightness(1.03);
+  --drawer-surface: linear-gradient(rgba(42, 44, 51, .88), rgba(20, 23, 32, .82));
+  --drawer-cast: 2px 0 5px rgba(0, 0, 0, .55), 14px 9px 42px rgba(0, 0, 0, .38);
+  --glass-chamfer: linear-gradient(rgba(255, 255, 255, .10), rgba(255, 255, 255, .03));
+  --glass-edge: rgba(255, 255, 255, .07);
+  --glass-depth: 0 2px 4px rgba(0, 0, 0, .52), 0 14px 38px rgba(0, 0, 0, .36);
+  --glass-face: linear-gradient(rgba(43, 45, 53, .94), rgba(23, 26, 35, .92));
+  --card-face: linear-gradient(#1B1D25, #161922);
+  --card-depth: 0 1px 2px rgba(0, 0, 0, .25);
+  --well-face: rgba(5, 7, 12, .46);
+  --well-edge: #4A4E5A;
+  --well-depth: inset 0 2px 4px rgba(0, 0, 0, .40);
+  --toggle-face: linear-gradient(#CBCDD8, #A8AEBF);
+  --toggle-depth: 0 1px 3px rgba(0, 0, 0, .64);
+  --grabber-fill: #777D8B;
+  --nav-selection: linear-gradient(#373B5D, #2B2F49);
+  --nav-depth: inset 0 1px 0 rgba(255, 255, 255, .09);
   --nav-current-ink: #FFFFFF;
-  --nav-rail-glow: 0 0 11px rgba(138, 144, 255, 0.78);
-  --topbar-surface: linear-gradient(180deg, rgba(22, 25, 38, .93), rgba(25, 29, 44, .86));
-  --topbar-depth: inset 0 -1px 0 #d2daff42, 0 1px 0 #0008, 0 5px 16px #01020a5c;
+  --topbar-surface: linear-gradient(rgba(27, 29, 36, .94), rgba(19, 21, 29, .92));
+  --topbar-depth: 0 1px 2px rgba(0, 0, 0, .48), 0 6px 18px rgba(0, 0, 0, .30);
   --status-ok: #5CC98D;
   --status-warn: #E7A54B;
   --status-danger: #F68484;

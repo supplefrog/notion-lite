@@ -826,7 +826,7 @@ export interface WorkspaceStore {
   - **No arrow on every card or row.** Use disclosure chevrons exclusively for collapsible tree branches, and directional icons only for real navigation/return actions.
   - **No scattered slogans or redundant captions.** Do not add marketing taglines on the Lock Screen or repetitive helper subtitles under obvious controls.
   - **No duplicate actions in one context.** Each toolbar control has one clear, truthful job.
-- **Palette Calibration:** The side pane should look like thick frosted glass, and the UI should have a physical feel. **Twilight Facet** pairs a deep charcoal-black canvas and cool-alabaster ink with crystal-indigo accents. **Twilight Mist** uses an alabaster canvas, ice-white rims, and cool shadows. The sidebar uses a diagonal sheen, fine grain, a beveled right edge, and a cast shadow. On mobile the lighter scrim lets the underlying prose and accents show through the glass. The active row is a raised indigo lens with a glowing #8A90FF rail and white ink in dark mode. Search, inputs, and switch tracks sit in recessed channels. Sheets, the dock, and primary controls use raised edges and directional highlights. Control labels must meet WCAG AA contrast (`>= 4.5:1`) in both themes.
+- **Glass and lighting:** “The lighting needs to be baked in. Acid etched glass has a pleasant look.” The drawer, dock, sheets, and scrolled top bar share a fine etched grain and a single overhead light that falls off smoothly toward the base. A faint chamfer tapers into the lower edge, with a tight contact shadow and a softer cast shadow. **Twilight Facet** pairs a charcoal-black canvas and cool-alabaster ink with muted indigo accents. **Twilight Mist** uses an alabaster canvas with diffuse white edges. The current row has a softly embedded indigo tint and a matte `#8A90FF` rail in dark mode. Search and inputs have a recessed top lip, and the footer switch and primary actions have a satin finish. Control labels must meet WCAG AA contrast (`>= 4.5:1`) in both themes.
 
 ### 8.2 Design Tokens (`src/styles/tokens.css`)
 
@@ -838,14 +838,14 @@ export interface WorkspaceStore {
 | `--bg-subtle` | `#EAEDF6` | `#181B23` | Inline code and image loading surfaces |
 | `--bg-hover` | `#E5E9F4` | `#23262E` | Hover highlight (hover-capable pointers only) |
 | `--bg-backdrop` | `rgba(20, 23, 34, 0.34)` | `rgba(5, 6, 10, 0.48)` | Modal scrim |
-| `--drawer-optics` | `blur(36px) saturate(185%) brightness(1.04)` | `blur(40px) saturate(195%) brightness(1.08)` | Frosted sidebar in both layouts |
+| `--glass-optics` | `blur(48px) saturate(120%) brightness(1.02)` | `blur(52px) saturate(125%) brightness(1.03)` | Frosted surfaces in both layouts |
 | `--drawer-scrim` | `rgba(58, 66, 94, 0.16)` | `rgba(5, 6, 10, 0.28)` | Recessed canvas scrim |
-| `--glass-face` | Translucent ice-white gradient | Translucent smoked-indigo gradient | Dock, sheets and menus |
+| `--glass-face` | Translucent mineral-white gradient | Translucent smoked-charcoal gradient | Dock, sheets and menus |
 | `--ink-primary` | `#141722` | `#EEF0F8` | Titles, body prose, primary icons |
 | `--ink-secondary` | `#3F4860` | `#BFC7D7` | Breadcrumbs, secondary controls, quotes |
 | `--ink-muted` | `#545E76` | `#858C9B` | Decorative strokes |
 | `--border-subtle` | `#DCE1EC` | `rgba(255, 255, 255, 0.09)` | Hairline dividers, card edges |
-| `--well-edge` | `#8D9ABD` | `#6F7894` | Recessed inputs and segmented controls |
+| `--well-edge` | `#A9B0C3` | `#4A4E5A` | Recessed inputs and segmented controls |
 | `--accent` | `#545AEF` | `#8A90FF` | Selection rail and focus rings |
 | `--action-fill` | `#4B40AF` | `#4D3EBA` | Underlay for raised primary actions |
 | `--accent-text` | `#383CA1` | `#BDC0FF` | Text links |
@@ -868,7 +868,7 @@ export interface WorkspaceStore {
 
 - **Viewport Foundation:** Root `.app-shell` uses `height: 100dvh` (`height: 100vh` fallback), `overflow: hidden`, with scroll confined cleanly to `.sidebar-scroll` and `.note-scroll` (`overscroll-behavior: contain` so Android pull-to-refresh does not accidentally reload while scrolling notes).
 - **Mobile (`< 900px`, primary target `412×915`):**
-  - **Top Bar (`52px` + `env(safe-area-inset-top)`):** The glass layer and lit lower edge appear once the note scrolls beneath it. The drawer button, breadcrumb, sync indicator and page options remain visible.
+  - **Top Bar (`52px` + `env(safe-area-inset-top)`):** The etched glass and soft cast shadow appear once the note scrolls beneath it. The drawer button, breadcrumb, sync indicator and page options remain visible.
   - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Swipe right from `clientX >= 24px` on the Read canvas and swipe left on the drawer or backdrop to close. Vertical scrolling and horizontally scrollable code blocks keep their native gestures. `--drawer-progress` drives the drawer, scrim, and canvas push together at 1:1. Velocity-aware settling supports quick flicks, in-flight reversal, and cancellation on multi-touch or `pointercancel`. Backdrop tap and `Escape` also close the drawer. Drawer and mode changes preserve note scroll. Switching notes resets it.
   - **Floating Thumb Dock:** Search notes, Edit note, and accented Quick Capture in the bottom thumb zone in Read mode. The dock hides on downward scroll through a long note and returns on upward scroll or near either end.
   - **Virtual-Keyboard Formatting Bar (`FormattingBar.tsx`):** The dock hands off to a formatting bar pinned above the Android Chrome keyboard using `window.visualViewport`. The horizontal tools use `44×44` targets and edge fades while more actions are outside the viewport. Format actions preserve the textarea selection and focus. The accented Done button finishes editing from the bar.
