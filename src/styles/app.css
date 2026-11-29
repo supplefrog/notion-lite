@@ -294,6 +294,42 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .sidebar-search span { flex: 1; }
 .sidebar-search kbd { font: .6875rem var(--font-mono); color: var(--ink-secondary); }
 .sidebar-scroll, .note-scroll, .search-results, .dialog { overscroll-behavior: contain; }
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar {
+  width: 10px;
+  height: 8px;
+}
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-track,
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  min-height: 40px;
+}
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  border-width: 2px;
+  background-clip: padding-box;
+}
+:is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea)::-webkit-scrollbar-thumb:active {
+  background: var(--scroll-thumb-active);
+  border-width: 2px;
+  background-clip: padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  :is(.sidebar-scroll, .note-scroll, .search-results, .dialog, .prose pre, textarea) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb-fallback) transparent;
+  }
+}
 .sidebar-scroll { min-height: 0; overflow-y: auto; touch-action: pan-y pinch-zoom; padding: var(--space-1) var(--space-3) var(--space-3); }
 .workspace-tree, .tree-children { list-style: none; margin: 0; padding: 0; }
 .tree-children { margin-inline-start: var(--space-2); padding-inline-start: calc(var(--space-2) - 1px); border-inline-start: 1px solid var(--border-subtle); }
@@ -583,6 +619,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   mask-image: linear-gradient(to right, transparent, black var(--fade-start),
     black calc(100% - var(--fade-end)), transparent);
 }
+.formatting-tools::-webkit-scrollbar { display: none; }
 .formatting-tools[data-fade-start="true"] { --fade-start: 12px; }
 .formatting-tools[data-fade-end="true"] { --fade-end: 16px; }
 .formatting-bar .icon-button { flex: 0 0 auto; font-size: .8rem; }

@@ -42,6 +42,10 @@
   --nav-rail: var(--accent);
   --topbar-surface: linear-gradient(rgba(252, 252, 251, .96), rgba(242, 244, 250, .94));
   --topbar-depth: 0 1px 2px rgba(34, 42, 64, .10), 0 6px 18px rgba(50, 56, 83, .09);
+  --scroll-thumb: linear-gradient(180deg, rgba(94, 102, 152, .32), rgba(74, 82, 128, .22));
+  --scroll-thumb-hover: linear-gradient(180deg, rgba(96, 102, 232, .56), rgba(75, 64, 175, .44));
+  --scroll-thumb-active: linear-gradient(180deg, #5850AD, #4B40AF);
+  --scroll-thumb-fallback: rgba(84, 92, 140, .34);
   --status-ok: #23744B;
   --status-warn: #9E5D12;
   --status-danger: #B83232;
@@ -126,6 +130,10 @@
   --nav-current-ink: #FFFFFF;
   --topbar-surface: linear-gradient(rgba(27, 29, 36, .94), rgba(19, 21, 29, .92));
   --topbar-depth: 0 1px 2px rgba(0, 0, 0, .48), 0 6px 18px rgba(0, 0, 0, .30);
+  --scroll-thumb: linear-gradient(180deg, rgba(164, 170, 214, .34), rgba(114, 120, 168, .24));
+  --scroll-thumb-hover: linear-gradient(180deg, rgba(146, 152, 255, .64), rgba(98, 92, 214, .50));
+  --scroll-thumb-active: linear-gradient(180deg, #8A90FF, #5B52C7);
+  --scroll-thumb-fallback: rgba(148, 154, 198, .34);
   --status-ok: #5CC98D;
   --status-warn: #E7A54B;
   --status-danger: #F68484;
