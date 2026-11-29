@@ -702,8 +702,8 @@ export type OfflineMutation =
       kind: "patch_page";
       pageId: string;
       title: string;
-      segments: DocumentSegment[];
-      baseBlocks: CanonicalBlock[];
+      segments?: DocumentSegment[]; // omitted for a title-only patch
+      baseBlocks?: CanonicalBlock[];
       expectedLastEditedTime?: string;
       forceOverwrite?: boolean;
       updatedAt: string;
@@ -731,6 +731,7 @@ export type OfflineMutation =
 2. **Coalescing Edits:**
    - Autosave debounces user keystrokes (`700ms` idle or immediate on `Ctrl/Cmd+S`, `Done`, or page switch).
    - Writing an edit to a synced page updates `pages[pageId]` immediately (`dirty: true`) and upserts `queue["patch:<pageId>"]`, **always keeping the original `baseBlocks` and `expectedLastEditedTime`** from the last clean sync so the eventual server diff-patch stays minimal and conflict-safe.
+   - A title-only rename updates the tree and queues a PATCH without block data, including when the body is uncached. A pending body edit keeps its original base.
    - Editing an offline-created `local-<uuid>` page updates `pages[localId]`, updates the `tree` title, and merges directly into `queue["create:<localId>"]` (still 1 `POST /api/pages` on flush).
    - Deleting an unsynced `local-<uuid>` page removes `queue["create:<localId>"]`, `pages[localId]`, and its `tree` node with 0 network calls.
    - Deleting a synced page removes any pending `queue["patch:<pageId>"]` and writes `queue["delete:<pageId>"]`.
@@ -738,7 +739,7 @@ export type OfflineMutation =
    - User creates a note via Quick Capture (`+`) while offline (or online for optimistic instant open):
      1. Generate `localId = "local-" + crypto.randomUUID()`.
      2. Build synthetic `CachedPageRecord` (`isLocalOnly: true, dirty: true`), insert into `pages`.
-     3. Insert `TreeNode` + `TreeFlatEntry` under `parentId` (defaulting to `tree.inboxPageId`) into `tree`.
+     3. Insert `TreeNode` + `TreeFlatEntry` under `parentId` (explicit target, active page, then Inbox or first root page) into `tree`.
      4. Enqueue `create_page` into `queue`, navigate immediately to `/p/<localId>`.
    - Flush triggers: `window` `"online"` event, `document` `"visibilitychange"` (`visibilityState === "visible"`), manual Retry button, and immediate attempt when online. Guarded by a single-flight lock (`flushInFlight`).
    - Processing order: sort `queue` by `createdAt`/`updatedAt` ascending, always processing `create_page` before any dependent mutation.
@@ -825,38 +826,41 @@ export interface WorkspaceStore {
   - **No arrow on every card or row.** Use disclosure chevrons exclusively for collapsible tree branches, and directional icons only for real navigation/return actions.
   - **No scattered slogans or redundant captions.** Do not add marketing taglines on the Lock Screen or repetitive helper subtitles under obvious controls.
   - **No duplicate actions in one context.** Each toolbar control has one clear, truthful job.
-- **Palette Calibration:** **Twilight Facet** pairs a deep mineral twilight-slate canvas and cool-alabaster ink with crystal-indigo accents. The mobile drawer and Thumb Dock use translucent glass surfaces. The active sidebar row has an indigo gradient and a glowing left rail. **Twilight Mist** brings the same controls to a cool alabaster canvas, mist sidebar, and white sheets. Normal text must meet WCAG AA contrast (`>= 4.5:1`).
+- **Palette Calibration:** **Twilight Facet** pairs a deep charcoal-black canvas and cool-alabaster ink with crystal-indigo accents. The mobile drawer uses smoked glass with 28px blur and a lighter scrim so the recessed note is subtly visible. The Thumb Dock and sheets use neutral smoked glass. The active sidebar row has an indigo gradient, a glowing #8A90FF left rail, and white text and line icons. **Twilight Mist** brings the same controls to a cool alabaster canvas, mist sidebar, and white sheets. Normal text must meet WCAG AA contrast (`>= 4.5:1`).
 
 ### 8.2 Complete Design Token Table (`src/styles/tokens.css`)
 
 | Token | Light Mode (`data-theme="light"`) | Dark Mode (`data-theme="dark"`) | Role |
 | --- | --- | --- | --- |
-| `--bg-canvas` | `#F6F7FB` | `#0E1118` | Primary reading/writing surface |
-| `--bg-sidebar` | `#ECEFF7` | `#141825` | Desktop sidebar |
-| `--bg-elevated` | `#FFFFFF` | `#161B28` | Modals, Search Palette, Preserved Block Cards |
-| `--bg-subtle` | `#EAEDF6` | `#202638` | Code blocks and image loading surfaces |
-| `--bg-hover` | `#E5E9F4` | `#242A3B` | Hover highlight (hover-capable pointers only) |
-| `--bg-backdrop` | `rgba(20, 23, 34, 0.34)` | `rgba(7, 9, 16, 0.48)` | Drawer & modal scrim |
-| `--drawer-surface` | `rgba(236, 239, 247, 0.92)` | `rgba(20, 24, 37, 0.84)` | Frosted mobile sidebar |
-| `--dock-surface` | `rgba(255, 255, 255, 0.86)` | `rgba(22, 27, 41, 0.82)` | Floating Thumb Dock |
+| `--bg-canvas` | `#F6F7FB` | `#090A0E` | Primary reading/writing surface |
+| `--bg-sidebar` | `#ECEFF7` | `#13151B` | Desktop sidebar |
+| `--bg-elevated` | `#FFFFFF` | `#13151B` | Modals, Search Palette, Preserved Block Cards |
+| `--bg-subtle` | `#EAEDF6` | `#181B23` | Code blocks and image loading surfaces |
+| `--bg-hover` | `#E5E9F4` | `#23262E` | Hover highlight (hover-capable pointers only) |
+| `--bg-backdrop` | `rgba(20, 23, 34, 0.34)` | `rgba(5, 6, 10, 0.48)` | Modal scrim |
+| `--drawer-surface` | `rgba(236, 239, 247, 0.92)` | `linear-gradient(165deg, rgba(30, 33, 44, 0.78), rgba(18, 20, 27, 0.72))` | Frosted mobile sidebar |
+| `--drawer-scrim` | Same as modal scrim | `rgba(5, 6, 10, 0.36)` | Recessed canvas scrim |
+| `--dock-surface` | `rgba(255, 255, 255, 0.86)` | `rgba(19, 21, 27, 0.86)` | Floating Thumb Dock |
 | `--ink-primary` | `#141722` | `#EEF0F8` | Titles, body prose, primary icons |
-| `--ink-secondary` | `#4E5870` | `#98A0BA` | Breadcrumbs, secondary controls, quotes |
-| `--ink-muted` | `#66718B` | `#6D7694` | Decorative strokes |
-| `--border-subtle` | `#DCE1EC` | `#282F43` | Hairline dividers, card edges |
-| `--border-strong` | `#BEC7DA` | `#3D4761` | Input borders, segmented toggles |
-| `--accent` | `#545AEF` | `#7C83FF` | Filled actions, selection rail, focus rings, checked boxes |
-| `--accent-text` | `#464CCD` | `#9197FF` | Text links |
-| `--accent-soft` | `rgba(84, 90, 239, 0.12)` | `rgba(124, 131, 255, 0.18)` | Selection wash |
-| `--accent-ink` | `#FFFFFF` | `#0B0E18` | Text on solid `--accent` primary buttons |
+| `--ink-secondary` | `#4E5870` | `#AAB1BE` | Breadcrumbs, secondary controls, quotes |
+| `--ink-muted` | `#66718B` | `#858C9B` | Decorative strokes |
+| `--border-subtle` | `#DCE1EC` | `rgba(255, 255, 255, 0.09)` | Hairline dividers, card edges |
+| `--border-strong` | `#BEC7DA` | `#444955` | Input borders, segmented toggles |
+| `--accent` | `#545AEF` | `#8A90FF` | Selection rail and focus rings |
+| `--action-fill` | `#545AEF` | `#5C62F2` | Filled actions and checked boxes |
+| `--accent-text` | `#464CCD` | `#A3A8FF` | Text links |
+| `--chip-ink` | `#464CCD` | `#B6BBFF` | Inbox shortcut label |
+| `--accent-soft` | `rgba(84, 90, 239, 0.12)` | `rgba(138, 144, 255, 0.18)` | Selection wash |
+| `--accent-ink` | `#FFFFFF` | `#FFFFFF` | Text on solid primary buttons |
 | `--status-ok` | `#23744B` | `#5CC98D` | Synced indicator |
 | `--status-warn` | `#9E5D12` | `#E7A54B` | Offline / queued changes indicator |
-| `--status-danger` | `#B83232` | `#F07171` | Delete action, conflict warning, auth error |
-| `<meta name="theme-color">` | `#F6F7FB` | `#0E1118` | Synchronized live on boot & theme toggle |
+| `--status-danger` | `#B83232` | `#F68484` | Delete action, conflict warning, auth error |
+| `<meta name="theme-color">` | `#F6F7FB` | `#090A0E` | Synchronized live on boot & theme toggle |
 
 **Typography & Spacing Tokens:**
 - `--font-sans`: `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif` (zero-latency offline rendering, zero FOIT on Pixel 7 Android Chrome)
 - `--font-mono`: `ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace`
-- Type scale: Note Title `1.75rem / 1.22` (`-0.025em`, `700`), `H1` `1.4375rem / 1.28`, `H2` `1.1875rem / 1.32`, `H3` `1.03125rem / 1.38`, Body/Editor `1rem (16px) / 1.68` (prevents mobile input zoom), Code `0.875rem / 1.55`, Sidebar items `0.90625rem / 1.4`.
+- Type scale: Note Title `2rem / 1.18` (`-0.025em`, `700`), `H1` `1.5rem / 1.28`, `H2` `1.25rem / 1.32`, `H3` `1.08rem / 1.38`, Body/Editor `1.0625rem (17px) / 1.72` (prevents mobile input zoom), Code `0.875rem / 1.55`, Sidebar items `0.975rem / 1.4` on 46px rows.
 - Measure & gutters: Desktop reading column `max-width: 68ch` (`720px` outer with `48px` side padding); Mobile (`< 900px`) full width with `20px` horizontal gutters and `env(safe-area-inset-*)` padding on top bar, drawer, and bottom formatting bar.
 - Touch targets: Every interactive mobile control (`button`, tree row, checkbox, formatting button) enforces `min-height: 44px` and `min-width: 44px` (with visual icon sized `18–20px` centered inside the hit box).
 
@@ -865,16 +869,16 @@ export interface WorkspaceStore {
 - **Viewport Foundation:** Root `.app-shell` uses `height: 100dvh` (`height: 100vh` fallback), `overflow: hidden`, with scroll confined cleanly to `.sidebar-scroll` and `.note-scroll` (`overscroll-behavior: contain` so Android pull-to-refresh does not accidentally reload while scrolling notes).
 - **Mobile (`< 900px`, primary target `412×915`):**
   - **Top Bar (`52px` + `env(safe-area-inset-top)`):** Frosted background with `blur(12px)`, a drawer button, spacious breadcrumb, a subtle pulse while syncing, and page options. The hairline and shadow appear once the note scrolls.
-  - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Swipe right from `clientX >= 24px` on the Read canvas and swipe left on the drawer or backdrop to close. Vertical scrolling and horizontally scrollable code blocks keep their native gestures. `--drawer-progress` drives the drawer, blurred scrim, and canvas push together at 1:1. Velocity-aware settling supports quick flicks, in-flight reversal, and cancellation on multi-touch or `pointercancel`. Backdrop tap and `Escape` also close the drawer. Drawer and mode changes preserve note scroll. Switching notes resets it.
+  - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Swipe right from `clientX >= 24px` on the Read canvas and swipe left on the drawer or backdrop to close. Vertical scrolling and horizontally scrollable code blocks keep their native gestures. `--drawer-progress` drives the drawer, scrim, and canvas push together at 1:1. Velocity-aware settling supports quick flicks, in-flight reversal, and cancellation on multi-touch or `pointercancel`. Backdrop tap and `Escape` also close the drawer. Drawer and mode changes preserve note scroll. Switching notes resets it.
   - **Floating Thumb Dock:** Search notes, Edit note, and accented Quick Capture in the bottom thumb zone in Read mode. The dock hides on downward scroll through a long note and returns on upward scroll or near either end.
   - **Virtual-Keyboard Formatting Bar (`FormattingBar.tsx`):** The dock hands off to a formatting bar pinned above the Android Chrome keyboard using `window.visualViewport`. The horizontal tools use `44×44` targets and edge fades while more actions are outside the viewport. Format actions preserve the textarea selection and focus. The accented Done button finishes editing from the bar.
 - **Desktop (`>= 900px`):**
   - Persistent slim left sidebar (`268px`, collapsible via `Ctrl/Cmd+\` or top-bar sidebar button) + fluid main reading/writing canvas (`max-width: 720px` centered).
   - Sliding Read/Edit pill with a compact formatting strip at the bottom of the editing canvas.
-- **Sidebar:** Each row reserves the same leading disclosure slot, and each level indents by `16px`. Folders animate between `0fr` and `1fr`, make collapsed descendants inert immediately, and mark the active row with a slim accent. The footer theme toggle shows `System`, `Light`, or `Dark` alongside the sun/moon icon.
+- **Sidebar:** Each row reserves the same leading disclosure slot, and each level indents by `16px`. Folders animate between `0fr` and `1fr`, make collapsed descendants inert immediately, and mark the active row with a slim accent. Keep the Notion Lite drawer brand/header compact and restrained (1rem semibold alongside the small icon). Put the visual hierarchy on the note title, comfortable reading/writing prose, scannable page tree, and dark-glass Search notes pill. Preserve Notion emoji. Use duotone icons for Inbox, private/public sections, open and closed folders, and leaf notes. The footer pill cycles through System, Dark, and Light.
 - **Editor:** Borderless title and Markdown fields share the reading canvas, measure, and padding. Double-tap prose to edit and focus Markdown immediately. Links, controls, images, preserved cards, and code blocks keep their usual behavior. Smart Enter continues bullets, tasks, numbered lists, and quotes, and clears an empty bullet or task prefix.
-- **Overlays:** Page options animate in and out. Quick Capture, Search, Archive, and Sign out use bottom sheets with `20px` upper corners and a draggable header on mobile. Desktop dialogs stay centered.
-- **Brand mark:** The lock screen and sidebar render the notebook as an inline SVG with theme colors and rounded corners. The PWA launcher icons use their existing assets.
+- **Overlays:** Page options animate in and out. Quick Capture, Search, Page Actions, Rename, Archive, and Sign out use bottom sheets with `20px` upper corners and a draggable header on mobile. Desktop dialogs stay centered.
+- **Brand mark:** The lock screen and sidebar use the same Twilight Facet icon as the PWA launcher. Its near-black tile frames the violet glass sheets.
 
 ### 8.4 90 Hz Motion, Icon Morphing & Pointer Focus Hygiene
 
@@ -933,12 +937,12 @@ export interface WorkspaceStore {
   }
   ```
 - **`public/sw.js` Strategy:**
-  - Cache name: `notion-lite-shell-v2`.
+  - Cache name: `notion-lite-shell-v3`.
   - **Hard Bypass Rule:** `if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;` — API traffic is **never** intercepted or stored in Cache Storage.
   - `install`: pre-caches `/`, `/index.html`, `/manifest.webmanifest`, `/icons/icon.svg`, `/icons/icon-192.png`, `/icons/icon-512.png`.
   - `activate`: deletes outdated `notion-lite-shell-*` caches and calls `self.clients.claim()`.
   - `fetch`:
-    - Hashed `/assets/*`: cache-first, storing fresh network responses into `notion-lite-shell-v1`.
+    - Hashed `/assets/*`: cache-first, storing fresh network responses into the active app-shell cache.
     - Navigation (`request.mode === "navigate"`): network-first, falling back to cached `/index.html` when offline so deep routes (`/p/:id`) boot cleanly offline.
 
 ### 8.7 Visual & Functional Acceptance Contract
@@ -952,7 +956,8 @@ Downstream builders and E2E verification MUST satisfy every independent commitme
 | **AC-3** | **Sustained Reading & Editing** | Opening a note renders crisp typography with zero horizontal overflow (`scrollWidth <= clientWidth`), including long code blocks and URLs. Read-mode `to_do` checkboxes toggle and persist. Edit mode supports full Markdown + mobile `FormattingBar` (`>= 44px` targets) positioned cleanly above virtual keyboard without losing textarea selection. |
 | **AC-4** | **Safe Diff-Patch & Opaque Preservation** | Editing Markdown above/below a `callout`, `child_database`, or `child_page` card updates only the changed editable blocks (`stats.updated`/`inserted`/`deleted` minimal, `stats.preservedOpaque >= 1`, 0 calls on unchanged blocks). Reloading confirms opaque blocks remain intact in exact order; tapping a `child_page` card navigates in-app. |
 | **AC-5** | **Expired Image Auto-Recovery** | Opening `Reflections` triggers simulated `403` on `blk-img-expired-demo`, automatically fetches fresh URL from `/api/blocks/blk-img-expired-demo/image`, and renders the recovered image (`naturalWidth > 0`) without manual reload. |
-| **AC-6** | **Offline Quick Capture & Reconciliation** | Going offline, tapping Quick Capture (`+`), creating a note in `1. Inbox`, and editing it immediately opens `/p/local-<uuid>` and shows it in the sidebar. Returning online flushes the queue, reconciles `local-<uuid>` -> real ID in IndexedDB, tree, and URL bar with zero duplicate notes. |
+| **AC-6** | **Offline Quick Capture & Reconciliation** | Quick Capture starts at the active page. An explicit New subpage here target takes priority. With no active page, capture starts at Inbox or the first root page. The Inbox chip switches the destination in one tap. Creating and editing offline immediately opens `/p/local-<uuid>` and shows it in the sidebar. Returning online flushes the queue, reconciles `local-<uuid>` -> real ID in IndexedDB, tree, and URL bar with zero duplicate notes. |
 | **AC-7** | **Search & Quick Switch** | `Ctrl/Cmd+K` or Search trigger opens `SearchPalette`, shows recent notes on empty query, filters locally from IndexedDB immediately + merges server `/api/search` results, and navigates cleanly on Enter/tap. |
-| **AC-8** | **Theme, Focus Modality & Visual Craft** | Twilight Mist (`#F6F7FB`) and Twilight Facet (`#0E1118`) switch smoothly and update `<meta name="theme-color">`. Mouse/touch clicks leave zero focus halo on buttons or inputs; `Tab` shows crisp unclipped focus rings. `prefers-reduced-motion: reduce` disables non-essential motion cleanly. |
+| **AC-8** | **Theme, Focus Modality & Visual Craft** | Twilight Mist (`#F6F7FB`) and Twilight Facet (`#090A0E`) switch smoothly and update `<meta name="theme-color">`. Mouse/touch clicks leave zero focus halo on buttons or inputs; `Tab` shows crisp unclipped focus rings. `prefers-reduced-motion: reduce` disables non-essential motion cleanly. |
 | **AC-9** | **PWA Installability & App-Shell SW** | Valid `manifest.webmanifest` with SVG + PNG `192`, `512`, `maskable-512`, `apple-touch-icon`. Service Worker installs cleanly, serves offline app shell for `/p/:id`, and strictly bypasses `/api/*`. |
+| **AC-10** | **Page Actions** | A 450ms row hold opens the sheet and release keeps the current page selected. Moving more than 8px cancels the hold and preserves scroll and swipe. Mouse context menu, Shift+F10, and the focused or hovered row action button also open it. The sheet creates a subpage, renames immediately and replays queued offline changes, copies Markdown with feedback, opens a synced Notion page, or confirms archive and local discard. If the active page is removed, select its parent or Inbox when available. |

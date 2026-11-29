@@ -67,3 +67,8 @@ export function descendants(tree: TreeResponse | null, pageId: string): Set<stri
 export function removeTreePages(tree: TreeResponse, ids: Set<string>): TreeResponse {
   return rebuild(tree, Object.fromEntries(Object.entries(tree.flatIndex).filter(([id]) => !ids.has(id))));
 }
+
+export function renameTreePage(tree: TreeResponse, id: string, title: string, updatedAt: string): TreeResponse {
+  const entry = tree.flatIndex[id];
+  return entry ? rebuild(tree, { ...tree.flatIndex, [id]: { ...entry, title, lastEditedTime: updatedAt } }) : tree;
+}

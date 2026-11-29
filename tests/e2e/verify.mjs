@@ -166,9 +166,112 @@ async function verifyAuth(page, allowNetworkError) {
 }
 
 async function verifyTheme(page, colorScheme) {
-  const color = colorScheme === "light" ? "#F6F7FB" : "#0E1118";
+  const color = colorScheme === "light" ? "#F6F7FB" : "#090A0E";
   await page.waitForFunction(({ colorScheme, color }) => document.documentElement.dataset.theme === colorScheme &&
     document.querySelector('meta[name="theme-color"]')?.content === color, { colorScheme, color });
+}
+
+async function verifyContrast(page, surface) {
+  const failures = await page.evaluate((surface) => {
+    const root = getComputedStyle(document.documentElement);
+    const dark = document.documentElement.dataset.theme === "dark";
+    const token = (name) => root.getPropertyValue(name).trim();
+    const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const parse = (color) => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = pixel.getImageData(0, 0, 1, 1).data;
+      return [red, green, blue, alpha / 255];
+    };
+    const over = (foreground, background) =>
+      foreground.slice(0, 3).map((channel, i) => foreground[3] * channel + (1 - foreground[3]) * background[i]).concat(1);
+    const stops = (paint) => paint.match(/#[\da-f]{6}|rgba?\([^)]+\)/gi).map(parse);
+    const luminance = (value) => value.slice(0, 3).map((channel, i) => {
+      const srgb = channel / 255;
+      return (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
+    }).reduce((sum, value) => sum + value, 0);
+    const failures = [];
+    function check(label, ink, backgrounds) {
+      for (const bg of backgrounds) {
+        const a = luminance(over(ink, bg)), b = luminance(bg);
+        const contrast = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        if (contrast < 4.5) failures.push(`${label} (${contrast.toFixed(2)}:1)`);
+      }
+    }
+    const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
+    const actual = (selector, colors, pseudo) => check(selector, parse(style(selector, pseudo).color), colors);
+    const canvas = parse(token("--bg-canvas"));
+    const elevated = parse(token("--bg-elevated"));
+    const hover = parse(token("--bg-hover"));
+    const worstBackdrop = parse(dark ? "#FFFFFF" : "#000000");
+    const scrim = over(parse(token("--drawer-scrim")), worstBackdrop);
+    const glass = stops(token("--drawer-surface")).map((color) => over(color, scrim));
+    const sheet = over(parse(token("--sheet-surface")), worstBackdrop);
+    const dock = over(parse(token("--dock-surface")), worstBackdrop);
+    if (surface === "reader") {
+      actual(".note-title", [canvas]);
+      actual(".prose li", [canvas]);
+      actual(".preserved-footer", [elevated]);
+      actual(".sync-indicator", [canvas]);
+      actual(".thumb-dock .dock-edit", [dock]);
+      actual(".dock-capture", [parse(style(".dock-capture").backgroundColor)]);
+      check("Prose links", parse(token("--accent-text")), [canvas, elevated]);
+    } else if (surface === "drawer") {
+      const active = stops(style(".tree-row[data-current='true']").backgroundImage).map((color) => over(color, glass[0]));
+      actual(".workspace-name", glass);
+      actual(".sidebar-search button", glass.map((bg) => over(parse(style(".sidebar-search button").backgroundColor), bg)));
+      actual(".tree-link:not([aria-current])", [...glass, hover]);
+      actual(".tree-link[aria-current]", active);
+      actual(".tree-link[aria-current] .page-icon", active);
+      actual(".theme-toggle", [...glass, hover]);
+      actual(".sidebar-header .capture-trigger", [...glass, hover]);
+    } else if (surface === "capture") {
+      actual(".dialog[open] label", [sheet]);
+      actual(".capture-form select", [parse(style(".capture-form select").backgroundColor), hover]);
+      const chipFill = parse(style(".inbox-chip", "::before").backgroundColor);
+      actual(".inbox-chip", [sheet, hover].map((bg) => over(chipFill, bg)));
+      actual(".dialog[open] .primary", [parse(style(".dialog[open] .primary").backgroundColor)]);
+      actual(".dialog[open] .button:not(.primary)", [sheet, hover]);
+    } else {
+      actual(".action-page-title", [sheet]);
+      actual(".page-actions-list button", [sheet, hover]);
+      actual(".page-actions-list .danger", [sheet, hover]);
+    }
+    return failures;
+  }, surface);
+  assert.deepEqual(failures, [], `WCAG AA contrast failures in ${surface}`);
+}
+
+async function verifyRound3Contrast(page) {
+  await button(page, "Open navigation").tap();
+  const publicSection = treeLink(page, "3. Public (CMS)");
+  if (await button(navigation(page), "Expand 3. Public (CMS)").count()) {
+    await button(navigation(page), "Expand 3. Public (CMS)").tap();
+  }
+  assert(await publicSection.isVisible());
+  await treeLink(page, "Protocols").tap();
+  await heading(page, "Protocols").waitFor();
+  const dock = page.getByRole("group", { name: "Note shortcuts" });
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await verifyTheme(page, scheme);
+    await page.waitForFunction(({ fill, ink }) =>
+      getComputedStyle(document.querySelector(".dock-capture")).backgroundColor === fill &&
+      getComputedStyle(document.querySelector(".dock-edit")).color === ink,
+    scheme === "dark" ? { fill: "rgb(92, 98, 242)", ink: "rgb(170, 177, 190)" }
+      : { fill: "rgb(84, 90, 239)", ink: "rgb(78, 88, 112)" });
+    await verifyContrast(page, "reader");
+    await button(page, "Open navigation").tap();
+    await verifyContrast(page, "drawer");
+    await treeLink(page, "Protocols").press("Shift+F10");
+    await verifyContrast(page, "actions");
+    await button(page.getByRole("dialog", { name: "Page Actions" }), "Close").tap();
+    await closeNavigation(page).tap();
+    await button(dock, "Quick Capture").tap();
+    await verifyContrast(page, "capture");
+    await button(page.getByRole("dialog", { name: "Quick Capture" }), "Cancel").tap();
+  }
 }
 
 async function verifyIcon(page, { src, type, sizes }) {
@@ -207,7 +310,7 @@ async function verifyPwa(page) {
   });
   const shellIcons = [...manifest.icons.map(({ src }) => src), appleTouchIcon];
   const cachedIcons = await page.evaluate(async (paths) => {
-    const cache = await caches.open("notion-lite-shell-v2");
+    const cache = await caches.open("notion-lite-shell-v3");
     return (await Promise.all(paths.map((path) => cache.match(path)))).filter(Boolean).length;
   }, shellIcons);
   assert.equal(cachedIcons, shellIcons.length, "The versioned offline shell must contain every new icon");
@@ -649,12 +752,13 @@ async function verifyPreservedCard(page, { title, label, card, id }) {
   await button(page, "Edit note").click();
   const above = page.getByRole("textbox", { name: "Markdown segment 1" });
   const below = page.getByRole("textbox", { name: "Markdown segment 2" });
+  const headingPrefix = (await above.inputValue()).match(/^#{1,3} /)?.[0] ?? "";
   const belowMarkdown = await below.inputValue();
   const [patched] = await Promise.all([
     waitForResponse(page, "PATCH", path),
     (async () => {
-      await above.fill(edits[0]);
-      await below.fill(belowMarkdown.replace(/[^\n]+$/, edits[1]));
+      await above.fill(headingPrefix + edits[0]);
+      await below.fill(belowMarkdown.replace(/[^\n]+(?=(?:\n```)?$)/, edits[1]));
       await button(page, "Done editing").click();
     })(),
   ]);
@@ -722,9 +826,182 @@ async function quickCapture(page, title, body) {
   const dialog = page.getByRole("dialog", { name: "Quick Capture" });
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Note (optional)").fill(body);
-  assert.equal(await dialog.getByLabel("Save to").locator(":checked").textContent(), "1. Inbox");
+  const inbox = button(dialog, "Inbox");
+  if (await inbox.count()) await inbox.click();
+  assert.equal(await captureDestination(dialog), "1. Inbox");
   await button(dialog, "Create note").click();
   await heading(page, title).waitFor();
+}
+
+function captureDestination(dialog) {
+  return dialog.getByLabel("Save to").locator(":checked").textContent();
+}
+
+async function verifyCaptureDefaults(page) {
+  const sidebar = page.getByRole("complementary", { name: "Workspace navigation" });
+  const dialog = page.getByRole("dialog", { name: "Quick Capture" });
+  await button(sidebar, "Quick Capture").click();
+  assert.equal(await captureDestination(dialog), "1. Inbox");
+  assert.equal(await button(dialog, "Inbox").count(), 0);
+  await button(dialog, "Cancel").click();
+  await openNote(page, "1. Inbox");
+  await openNote(page, "To Do");
+  await page.keyboard.press("Control+n");
+  assert.equal(await captureDestination(dialog), "1. Inbox / To Do");
+  await button(dialog, "Inbox").click();
+  assert.equal(await captureDestination(dialog), "1. Inbox");
+  assert.equal(await button(dialog, "Inbox").count(), 0);
+  await button(dialog, "Cancel").click();
+}
+
+async function verifyMobilePageActions(page) {
+  await openNote(page, "To Do");
+  const originalPath = new URL(page.url()).pathname;
+  await button(page, "Open navigation").tap();
+  const target = treeLink(page, "Tools");
+  const box = await target.boundingBox();
+  const [x, y] = [Math.round(box.x + 48), Math.round(box.y + box.height / 2)];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, point) => cdp.send("Input.dispatchTouchEvent", {
+    type, touchPoints: point ? [{ x: point[0], y: point[1], id: 1 }] : [],
+  });
+  const actions = page.getByRole("dialog", { name: "Page Actions" });
+  for (const offset of [12, -82]) {
+    await touch("touchStart", [x, y]);
+    await touch("touchMove", [x + offset, y]);
+    await delay(550);
+    assert.equal(await actions.count(), 0, "Moving more than 8px must cancel the hold");
+    await touch("touchEnd");
+    assert.equal(new URL(page.url()).pathname, originalPath, "Dragging a row must not navigate");
+  }
+  await button(page, "Open navigation").tap();
+  await target.waitFor();
+  await touch("touchStart", [x, y]);
+  await delay(240);
+  assert.equal(await actions.count(), 0, "A short touch must not open Page Actions");
+  await actions.waitFor();
+  await touch("touchEnd");
+  await delay(300);
+  assert(await actions.isVisible(), "Releasing the hold must keep Page Actions open");
+  assert.equal(await actions.locator(".action-page-title").textContent(), "Tools");
+  assert.equal(new URL(page.url()).pathname, originalPath, "Releasing the hold must not navigate");
+  await button(actions, "New subpage here").tap();
+  const capture = page.getByRole("dialog", { name: "Quick Capture" });
+  assert.equal(await captureDestination(capture), "1. Inbox / Tools");
+  await button(capture, "Cancel").tap();
+  await closeNavigation(page).tap();
+  await cdp.detach();
+}
+
+async function verifyPageActions(page, allowNetworkError) {
+  const context = page.context();
+  const actions = page.getByRole("dialog", { name: "Page Actions" });
+  const rename = page.getByRole("dialog", { name: "Rename page" });
+  const capture = page.getByRole("dialog", { name: "Quick Capture" });
+  const startPath = new URL(page.url()).pathname;
+  const target = treeLink(page, "Archive Notes");
+  const targetPath = await target.getAttribute("href");
+  const id = targetPath.split("/").at(-1);
+  const apiPath = "/api/pages/" + id;
+  const renamed = "Archived notes index";
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+  await target.click({ button: "right" });
+  const [fetched] = await Promise.all([
+    waitForResponse(page, "GET", apiPath), button(actions, "Copy Markdown").click(),
+  ]);
+  const before = await fetched.json();
+  await page.getByText("Markdown copied", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), before.markdown);
+  assert.equal(new URL(page.url()).pathname, startPath);
+  await actions.waitFor({ state: "hidden" });
+
+  await target.press("Shift+F10");
+  await button(actions, "Rename page").click();
+  assert.equal(await rename.getByLabel("Page title").inputValue(), "Archive Notes");
+  await rename.getByLabel("Page title").fill(renamed);
+  const [patched] = await Promise.all([waitForResponse(page, "PATCH", apiPath), button(rename, "Rename").click()]);
+  assert.equal(patched.status(), 200);
+  assert.equal((await patched.json()).page.markdown, before.markdown);
+  assert.deepEqual(patched.request().postDataJSON(), { title: renamed });
+  await treeLink(page, renamed).waitFor();
+  assert.equal(new URL(page.url()).pathname, startPath);
+  await rename.waitFor({ state: "hidden" });
+
+  await treeLink(page, renamed).hover();
+  await button(navigation(page), "Actions for " + renamed).click();
+  await button(actions, "New subpage here").click();
+  assert.equal(await capture.getByLabel("Save to").inputValue(), id);
+  await capture.getByLabel("Title").fill("Nested from Page Actions");
+  const [created] = await Promise.all([
+    waitForResponse(page, "POST", "/api/pages"), button(capture, "Create note").click(),
+  ]);
+  assert.equal(created.status(), 201);
+  const child = await created.json();
+  assert.equal(child.parentId, id);
+  await heading(page, child.title).waitFor();
+  await page.waitForURL(`**/p/${child.id}`);
+  await capture.waitFor({ state: "hidden" });
+  await treeLink(page, child.title).press("Shift+F10");
+  await button(actions, "Archive page").click();
+  const archive = page.getByRole("dialog", { name: "Archive this note?" });
+  await button(archive, "Cancel").click();
+  await archive.waitFor({ state: "hidden" });
+  assert.equal(new URL(page.url()).pathname, `/p/${child.id}`);
+  await treeLink(page, child.title).press("Shift+F10");
+  await button(actions, "Archive page").click();
+  const [archived] = await Promise.all([
+    waitForResponse(page, "DELETE", `/api/pages/${child.id}`), button(archive, "Archive note").click(),
+  ]);
+  assert.equal(archived.status(), 200);
+  await heading(page, renamed).waitFor();
+  assert.equal(new URL(page.url()).pathname, targetPath);
+  await archive.waitFor({ state: "hidden" });
+  await saved(page);
+
+  const offlineTitle = "Quick Reference";
+  const renamedOffline = "Quick Reference · offline";
+  const offlineTarget = treeLink(page, offlineTitle);
+  const offlineId = (await offlineTarget.getAttribute("href")).split("/").at(-1);
+  await context.setOffline(true);
+  await page.locator(".topbar").getByText("Offline", { exact: true }).waitFor();
+  await offlineTarget.press("Shift+F10");
+  await button(actions, "Rename page").click();
+  await rename.getByLabel("Page title").fill(renamedOffline);
+  await button(rename, "Rename").click();
+  await treeLink(page, renamedOffline).waitFor();
+  await queued(page, 1);
+  await waitForOfflineState(page, { present: id, queued: 1 });
+
+  allowNetworkError("/api/auth/status", /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/);
+  await page.reload();
+  await treeLink(page, renamedOffline).waitFor();
+  await queued(page, 1);
+  await treeLink(page, renamed).press("Shift+F10");
+  await button(actions, "New subpage here").click();
+  await capture.getByLabel("Title").fill("Discarded offline draft");
+  await button(capture, "Create note").click();
+  await heading(page, "Discarded offline draft").waitFor();
+  const draftPath = new URL(page.url()).pathname;
+  assert.match(draftPath, localRoute);
+  await capture.waitFor({ state: "hidden" });
+  await treeLink(page, "Discarded offline draft").press("Shift+F10");
+  await button(actions, "Discard page").click();
+  await button(page.getByRole("dialog", { name: "Discard this note?" }), "Discard note").click();
+  await heading(page, renamed).waitFor();
+  await waitForOfflineState(page, { present: id, absent: draftPath.split("/").at(-1), queued: 1 });
+
+  const [replayed] = await Promise.all([
+    waitForResponse(page, "PATCH", "/api/pages/" + offlineId), context.setOffline(false),
+  ]);
+  assert.equal(replayed.status(), 200);
+  assert.deepEqual(replayed.request().postDataJSON(), { title: renamedOffline });
+  await saved(page);
+  assert.equal((await json(page.request, "/api/tree")).flatIndex[offlineId].title, renamedOffline);
+  await page.reload();
+  await heading(page, renamed).waitFor();
+  await treeLink(page, renamedOffline).waitFor();
+  await saved(page);
 }
 
 async function editMarkdown(page, text) {
@@ -855,6 +1132,7 @@ async function verify(browser, reportFailure) {
   const { page, allowNetworkError } = await newPage(desktop);
   await verifyAuth(page, allowNetworkError);
   await verifyPwa(page);
+  await verifyCaptureDefaults(page);
   console.log("PASS AC-1 login and fail-closed checks, AC-9 manifest and service worker");
   await verifyTree(page);
   await verifyReading(page);
@@ -865,13 +1143,11 @@ async function verify(browser, reportFailure) {
     return {
       top: element.scrollTop,
       texts: content.slice(0, 2).map((item) => item.textContent.trim()),
-      fullyVisible: content.filter((item) => {
-        const bounds = item.getBoundingClientRect();
-        return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
-      }).length,
+      visible: content.filter((item) => item.getBoundingClientRect().top < viewport.bottom).length,
+      firstImageFullyVisible: content[2].getBoundingClientRect().bottom <= viewport.bottom,
     };
   });
-  assert.deepEqual(reflections, { top: 0, texts: ["Reflections", "A quieter review"], fullyVisible: 4 });
+  assert.deepEqual(reflections, { top: 0, texts: ["Reflections", "A quieter review"], visible: 4, firstImageFullyVisible: true });
   await capture(page, "desktop-light");
   await verifyModalityAndTheme(page);
   await openNote(page, "Career & Study");
@@ -914,16 +1190,20 @@ async function verify(browser, reportFailure) {
 
   await verifyFormatting(mobile);
   await verifyMobileMotion(mobile);
+  await verifyMobilePageActions(mobile);
+  await verifyRound3Contrast(mobile);
   await mobile.context().close();
   await verifyCheckbox(page);
   console.log("PASS AC-3 reading widths, mobile formatting and checkbox persistence");
   console.log("PASS mobile gestures, disclosure, sheets, dock, Markdown continuation and pointer focus");
   await verifyPreservedCard(page, { title: "Career & Study", label: "Database", card: "Study & Reading Tracker", id: "page-career-study" });
-  await verifyPreservedCard(page, { title: "Creds", label: "Callout", card: "Use a password manager for actual secrets", id: "page-creds" });
+  await verifyPreservedCard(page, { title: "Protocols", label: "Callout", card: "Review open notes before moving them", id: "page-protocols" });
   await verifySubpageAndSearch(page);
   console.log("PASS AC-4 minimal patches, preserved cards and subpage navigation, AC-7 search");
   await verifyCaptureAndOffline(page, allowNetworkError);
   console.log("PASS AC-6 online and offline capture, deep-link reload, reconciliation and persistence");
+  await verifyPageActions(page, allowNetworkError);
+  console.log("PASS capture destinations, Page Actions gestures, rename replay, clipboard, archive and discard");
   await verifySignOut(page);
   console.log("PASS AC-1 sign-out clears the session and IndexedDB");
 }

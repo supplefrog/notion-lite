@@ -4,6 +4,53 @@ export function BrandMark({ size }: { size: number }) {
   return <img className="brand-mark" width={size} height={size} src="/icons/icon.svg" alt="" />;
 }
 
+export function PageIcon({ title, icon, inbox, folder, expanded }: {
+  title: string; icon: string | null; inbox: boolean; folder: boolean; expanded: boolean;
+}) {
+  if (icon && !/^https?:\/\//i.test(icon)) return <span className="tree-emoji" aria-hidden="true">{icon}</span>;
+
+  let artwork: ReactNode;
+  if (inbox || /inbox/i.test(title)) {
+    artwork = <>
+      <path className="page-icon-fill" d="M3 12l3-7h12l3 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M3 12h5l1.5 3h5l1.5-3h5M9 8h6" />
+    </>;
+  } else if (/private|vault|creds/i.test(title)) {
+    artwork = <>
+      <path className="page-icon-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path className="page-icon-facet" d="M8.5 12h7v4.5h-7zm1.5 0v-1.5a2 2 0 0 1 4 0V12m-2 2v.6" />
+    </>;
+  } else if (/public|cms|publish/i.test(title)) {
+    artwork = <>
+      <path className="page-icon-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <circle className="page-icon-facet" cx="12.5" cy="13" r="4" />
+      <path d="M8.5 13h8m-4-4c-2 2-2 6 0 8m0-8c2 2 2 6 0 8" />
+    </>;
+  } else if (folder) {
+    artwork = expanded ? <>
+      <path className="page-icon-fill" d="M3 18V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" />
+      <path className="page-icon-facet" d="M6 10.5h14.5a1 1 0 0 1 .95 1.3l-1.8 5.5a2.5 2.5 0 0 1-2.4 1.7H4.2a1.2 1.2 0 0 1-1.1-1.65l2-5.65a1 1 0 0 1 .9-1.2Z" />
+      <path d="M8 14h5" />
+    </> : <>
+      <path className="page-icon-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path className="page-icon-facet" d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M7 14h5" />
+    </>;
+  } else {
+    artwork = <>
+      <path className="page-icon-fill" d="M7 3.5h6.5l4.5 4.5v10.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
+      <path className="page-icon-facet" d="M13.5 3.5V7a1 1 0 0 0 1 1H18" />
+      {/checklist|to do/i.test(title) ? <path d="m8 13 1 1 2-2m2 2h2m-7 3h7" />
+        : /\bcode\b|scripts/i.test(title) ? <path d="m10 12-2 2 2 2m3-4 2 2-2 2" />
+          : /journal|diary/i.test(title) ? <path d="M10 11v6m2-5h3m-3 3h2" />
+            : <path d="M8 12h7m-7 3.5h5" />}
+    </>;
+  }
+
+  return <svg className="page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{artwork}</svg>;
+}
+
 const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
   edit: <path d="M13.5 6.5 17.5 10.5M5 19l4.5-1 9.9-9.9a1.8 1.8 0 0 0 0-2.6l-.9-.9a1.8 1.8 0 0 0-2.6 0L6 14.5 5 19z" />,
@@ -30,6 +77,7 @@ const paths = {
   quote: <path d="M4 13h5v5H4v-5a6 6 0 0 1 5-6m5 6h5v5h-5v-5a6 6 0 0 1 5-6" />,
   divider: <path d="M4 12h16" />,
   link: <path d="m10 14 4-4m-5 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m0 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1" />,
+  external: <path d="M13 5h6v6m0-6-8 8m-1-7H5v13h13v-5" />,
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, className }: { name: keyof typeof paths; className?: string }) {

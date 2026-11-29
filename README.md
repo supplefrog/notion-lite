@@ -4,7 +4,8 @@ A fast, minimal, standalone PWA for reading, capturing, and editing your **Notio
 
 ## What It Does
 
-- **Full Read, Browse, Search, Quick Capture & Edit:** Hierarchical tree (`1. Inbox`, `2. Private`, `3. Public (CMS)` + nested subpages), fast local-first search (`Ctrl/Cmd+K`), one-tap **Quick Capture (`+`)** into `1. Inbox`, Read-mode interactive checkboxes, and a virtual-keyboard-aware mobile Markdown formatting bar.
+- **Read, browse, search, capture, and edit.** Browse the page tree, search locally with `Ctrl/Cmd+K`, or use **Quick Capture (`+`)** to create a subpage of the active page. The **Inbox** chip switches the destination in one tap. Read mode supports interactive checkboxes, and the mobile Markdown toolbar stays above the keyboard.
+- **Page Actions.** Hold or right-click a sidebar row, or press `Shift+F10` while it has focus, to create a subpage, rename, copy Markdown, open the synced page in Notion, or archive or discard it.
 - **Safe Diff-Patch Notion Sync (`@notionhq/client`, Notion API `2026-03-11`):** Updates, inserts (at exact `start`, `after_block`, or `end` positions), or deletes only changed blocks. Preserves unsupported or structural Notion blocks (`callout`, `child_database`, `child_page`, `bookmark`, etc.) as calm non-destructive cards and splits rich text safely at 2,000 UTF-16 code units.
 - **Automatic Image URL Recovery:** Re-fetches expired Notion-hosted signed image URLs transparently via `/api/blocks/:blockId/image`.
 - **Instant Open + Offline Queue (IndexedDB):** Hydrates from IndexedDB immediately on launch, works offline (including offline Quick Capture and edits), and flushes queued changes automatically upon reconnect.
@@ -40,7 +41,7 @@ npm install
   NOTION_TOKEN="ntn_your_real_notion_integration_token"
   APP_PASSPHRASE="your-strong-unlock-passphrase"
   SESSION_SECRET="replace-with-at-least-32-random-bytes-of-hex"
-  # Optional: pin a specific Notion page ID for Quick Capture (+)
+  # Optional: choose the page used by the Inbox shortcut and capture fallback
   # NOTION_INBOX_PAGE_ID=""
   ```
   Generate a 32-byte `SESSION_SECRET` with Node:
@@ -64,7 +65,7 @@ npm install
    npx wrangler pages secret put APP_PASSPHRASE --project-name notion-lite
    npx wrangler pages secret put SESSION_SECRET --project-name notion-lite
    ```
-   *(Optional)* Set `NOTION_INBOX_PAGE_ID` if you have multiple Inbox pages or want Quick Capture pinned to a specific folder ID.
+   *(Optional)* Set `NOTION_INBOX_PAGE_ID` to choose the **Inbox** shortcut destination. Quick Capture uses that page by default when no page is active.
 3. Re-run `npm run deploy:pages` once if deploying for the first time so the production bindings attach cleanly.
 
 `npm run deploy:pages` deploys the `main` branch and automatically prunes older Cloudflare Pages deployment snapshots once the new production deployment is confirmed. Always open and install Notion Lite from the [canonical production URL](https://notion-lite.pages.dev).

@@ -3,19 +3,19 @@
     <path id="squircle" d="M160 1h192c111 0 159 48 159 159v192c0 111-48 159-159 159H160C49 511 1 463 1 352V160C1 49 49 1 160 1Z"/>
     <clipPath id="tile-clip"><use href="#squircle"/></clipPath>
     <radialGradient id="tile" cx="47%" cy="15%" r="87%">
-      <stop stop-color="#434584"/>
-      <stop offset=".57" stop-color="#26275B"/>
-      <stop offset="1" stop-color="#101236"/>
+      <stop stop-color="#151733"/>
+      <stop offset=".62" stop-color="#101122"/>
+      <stop offset="1" stop-color="#0A0B14"/>
     </radialGradient>
     <radialGradient id="tile-bloom" cx="57%" cy="72%" r="48%">
-      <stop stop-color="#5C46F0" stop-opacity=".64"/>
-      <stop offset=".5" stop-color="#3A2DB7" stop-opacity=".43"/>
+      <stop stop-color="#5C46F0" stop-opacity=".48"/>
+      <stop offset=".5" stop-color="#3A2DB7" stop-opacity=".28"/>
       <stop offset="1" stop-color="#1A1A66" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="tile-edge" x1=".25" y1="0" x2=".75" y2="1">
-      <stop stop-color="#B2B7FF" stop-opacity=".42"/>
+      <stop stop-color="#B2B7FF" stop-opacity=".32"/>
       <stop offset=".5" stop-color="#A2AAFF" stop-opacity=".13"/>
-      <stop offset="1" stop-color="#6772DD" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#6772DD" stop-opacity=".22"/>
     </linearGradient>
     <linearGradient id="back" x1="0" y1="0" x2=".66" y2="1">
       <stop stop-color="#DFDCFF" stop-opacity=".55"/>

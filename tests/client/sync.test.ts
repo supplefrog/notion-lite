@@ -178,6 +178,46 @@ describe("workspace synchronization", () => {
     expect(workspace.getSnapshot()).toMatchObject({ conflict: false, queued: 0 });
   });
 
+  it("renames an uncached page offline and replays only its title after reload", async () => {
+    const unopened = makePage("uncached-page", "An unopened page");
+    const remote = { ...unopened, title: "New title", lastEditedTime: newer };
+    await writeOffline([{ store: "tree", value: { key: "current", data: makeTree(unopened), cachedAt: timestamp } }]);
+    await workspace.hydrateFromCache();
+    await workspace.connect(false);
+    const patch = vi.spyOn(api, "patchPage").mockResolvedValue({ page: remote, stats });
+    workspace.renamePage(unopened.id, " New title ");
+    expect(workspace.getSnapshot().tree?.flatIndex[unopened.id]).toMatchObject({
+      title: "New title", pathTitles: ["1. Inbox", "New title"],
+    });
+    expect(await getOffline("pages", unopened.id)).toBeUndefined();
+    expect(await getOffline("queue", "patch:" + unopened.id)).toMatchObject({ title: "New title" });
+    expect(api.page).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+
+    workspace = new WorkspaceSync();
+    await workspace.hydrateFromCache();
+    expect(workspace.getSnapshot().tree?.flatIndex[unopened.id].title).toBe("New title");
+    vi.mocked(api.tree).mockResolvedValue(makeTree(remote));
+    await workspace.connect();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(unopened.id, {
+      title: "New title", segments: undefined, baseBlocks: undefined,
+      expectedLastEditedTime: undefined, forceOverwrite: undefined,
+    });
+    expect(await getOffline("pages", unopened.id)).toMatchObject({ markdown: unopened.markdown, dirty: false });
+    expect(await getAllOffline("queue")).toHaveLength(0);
+  });
+
+  it("keeps an offline body edit intact when renaming the same page", async () => {
+    await hydrate();
+    await workspace.connect(false);
+    workspace.editPage(original.id, { segments: segments("Edited content") });
+    workspace.renamePage(original.id, "Renamed");
+    expect(workspace.getSnapshot().page).toMatchObject({ title: "Renamed", markdown: "Edited content" });
+    expect(await getOffline("queue", "patch:" + original.id)).toMatchObject({
+      title: "Renamed", segments: segments("Edited content"), expectedLastEditedTime: timestamp,
+    });
+  });
+
   it("discards a conflicted draft only after the latest note is fetched successfully", async () => {
     await hydrate();
     await workspace.connect();
@@ -200,11 +240,13 @@ describe("workspace synchronization", () => {
     const remove = vi.spyOn(api, "deletePage").mockResolvedValue({ ok: true, id: original.id, archived: true, inTrash: true });
     const draft = workspace.createPage({ title: "Discard" });
     await workspace.deletePage(draft);
+    expect(workspace.getSnapshot().activePageId).toBe("inbox");
     expect(await getOffline("pages", draft)).toBeUndefined();
     expect(await getAllOffline("queue")).toHaveLength(0);
     await workspace.openPage(original.id);
     workspace.editPage(original.id, { title: "Pending" });
     await workspace.deletePage(original.id);
+    expect(workspace.getSnapshot().activePageId).toBe("inbox");
     expect(await getAllOffline("queue")).toEqual([expect.objectContaining({ kind: "delete_page", pageId: original.id })]);
     vi.mocked(api.tree).mockResolvedValue(makeTree());
     await workspace.connect();

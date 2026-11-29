@@ -295,8 +295,8 @@ export type OfflineMutation =
       kind: "patch_page";
       pageId: string;
       title: string;
-      segments: DocumentSegment[];
-      baseBlocks: CanonicalBlock[];
+      segments?: DocumentSegment[]; // omitted for a title-only patch
+      baseBlocks?: CanonicalBlock[];
       expectedLastEditedTime?: string;
       forceOverwrite?: boolean;
       updatedAt: string;

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#F6F7FB" />
     <style>
       :root { background: #F6F7FB; color-scheme: light; }
-      :root[data-theme="dark"] { background: #0E1118; color-scheme: dark; }
+      :root[data-theme="dark"] { background: #090A0E; color-scheme: dark; }
     </style>
     <script>
       (() => {
@@ -21,7 +21,7 @@
           : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
         document.querySelector('meta[name="theme-color"]').content =
-          theme === "dark" ? "#0E1118" : "#F6F7FB";
+          theme === "dark" ? "#090A0E" : "#F6F7FB";
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
