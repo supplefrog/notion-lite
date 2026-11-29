@@ -1,0 +1,102 @@
+# Notion Lite
+
+A fast, minimal, standalone PWA for reading, capturing, and editing your **Notion** notes on mobile (tuned for **Google Pixel 7 / 90 Hz Android Chrome**) and desktop, syncing directly with your real Notion workspace via Cloudflare Pages Functions (`$0/mo` Free tier).
+
+## What It Does
+
+- **Full Read, Browse, Search, Quick Capture & Edit:** Hierarchical tree (`1. Inbox`, `2. Private`, `3. Public (CMS)` + nested subpages), fast local-first search (`Ctrl/Cmd+K`), one-tap **Quick Capture (`+`)** into `1. Inbox`, Read-mode interactive checkboxes, and a virtual-keyboard-aware mobile Markdown formatting bar.
+- **Safe Diff-Patch Notion Sync (`@notionhq/client`, Notion API `2026-03-11`):** Updates, inserts (at exact `start`, `after_block`, or `end` positions), or deletes only changed blocks. Preserves unsupported or structural Notion blocks (`callout`, `child_database`, `child_page`, `bookmark`, etc.) as calm non-destructive cards and splits rich text safely at 2,000 UTF-16 code units.
+- **Automatic Image URL Recovery:** Re-fetches expired Notion-hosted signed image URLs transparently via `/api/blocks/:blockId/image`.
+- **Instant Open + Offline Queue (IndexedDB):** Hydrates from IndexedDB immediately on launch, works offline (including offline Quick Capture and edits), and flushes queued changes automatically upon reconnect.
+- **Fail-Closed Single-User Security:** Your `NOTION_TOKEN` stays strictly server-side inside Cloudflare Pages Functions secrets. Browser access is gated by a Web Crypto HMAC-SHA256 signed `HttpOnly; SameSite=Lax` cookie (`Secure` on HTTPS), constant-time passphrase verification, CSRF origin checks, and login rate-limiting.
+
+---
+
+## 2-Minute Setup & `$0/mo` Cloudflare Pages Deploy
+
+### 1. Create & Connect Your Notion Integration
+
+1. Open [Notion Integrations](https://www.notion.so/profile/integrations) and click **New integration** (Internal).
+2. Name it `Notion Lite`, choose your workspace, and copy the **Internal Integration Secret** (`ntn_...`).
+3. In Notion, open each top-level section you want accessible (`1. Inbox`, `2. Private`, `3. Public (CMS)`), click **`•••` → Connections → Connect to → Notion Lite**.
+
+### 2. Local Development
+
+Clone/open the project and install dependencies:
+
+```bash
+npm install
+```
+
+- **Instant Demo / Mock Mode (zero Notion setup needed):**
+  ```bash
+  npm run dev
+  ```
+  When `.dev.vars` is absent, local dev/preview starts in mock workspace mode with passphrase `demo`.
+
+- **Local Mode with Your Real Notion Workspace:**
+  Copy [`.dev.vars.example`](./.dev.vars.example) to `.dev.vars` (gitignored) and fill in your credentials:
+  ```env
+  NOTION_TOKEN="ntn_your_real_notion_integration_token"
+  APP_PASSPHRASE="your-strong-unlock-passphrase"
+  SESSION_SECRET="replace-with-at-least-32-random-bytes-of-hex"
+  # Optional: pin a specific Notion page ID for Quick Capture (+)
+  # NOTION_INBOX_PAGE_ID=""
+  ```
+  Generate a 32-byte `SESSION_SECRET` with Node:
+  ```bash
+  node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+  ```
+  Then run `npm run dev` and open `http://localhost:5173`.
+
+### 3. Deploy to Cloudflare Pages (`$0/mo` HTTPS)
+
+**Option A — Wrangler CLI:**
+
+1. Build and create/deploy the Pages project:
+   ```bash
+   npx wrangler login
+   npm run deploy:pages
+   ```
+2. Set your production secrets (encrypted server-side by Cloudflare; never committed or bundled into client JS):
+   ```bash
+   npx wrangler pages secret put NOTION_TOKEN --project-name notion-lite
+   npx wrangler pages secret put APP_PASSPHRASE --project-name notion-lite
+   npx wrangler pages secret put SESSION_SECRET --project-name notion-lite
+   ```
+   *(Optional)* Set `NOTION_INBOX_PAGE_ID` if you have multiple Inbox pages or want Quick Capture pinned to a specific folder ID.
+3. Re-run `npm run deploy:pages` once if deploying for the first time so the production bindings attach cleanly.
+
+**Option B — Cloudflare Dashboard (GitHub):**
+
+1. Connect this repository in **Workers & Pages → Create → Pages → Connect to Git**.
+2. Configure:
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+3. Under **Settings → Environment variables (Production)**, add encrypted secrets:
+   - `NOTION_TOKEN`
+   - `APP_PASSPHRASE`
+   - `SESSION_SECRET`
+4. Trigger a deploy so Cloudflare builds `dist/` and deploys `functions/api/[[route]].ts`.
+
+> **Production fail-closed behavior:** Production deployments never fall back to mock data. If `NOTION_TOKEN`, `APP_PASSPHRASE`, or `SESSION_SECRET` is missing, `/api/*` returns `503 MISCONFIGURED` unless `NOTION_MODE="mock"` is explicitly configured alongside `APP_PASSPHRASE` and `SESSION_SECRET`.
+
+### 4. Install on Google Pixel 7 (Android Chrome)
+
+1. Open your deployed `https://<your-site>.pages.dev` URL in **Chrome on Android**.
+2. Unlock with your `APP_PASSPHRASE`.
+3. Tap Chrome's **`⋮` menu → Install app** (or the install prompt).
+4. Launch **Notion Lite** from your Pixel home screen—it opens borderless (`display: "standalone"`) in its own Android task card.
+
+---
+
+## Architecture & Commands
+
+Full technical details live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
+
+```bash
+npm run typecheck    # Strict TypeScript check across client, shared, server, and functions
+npm test             # Vitest unit & integration suites (shared, server, client)
+npm run build        # Production Vite bundle -> dist/
+npm run test:e2e     # Playwright E2E acceptance check (requires local Chrome)
+```
