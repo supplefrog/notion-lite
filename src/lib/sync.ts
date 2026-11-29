@@ -1,0 +1,605 @@
+import { canonicalBlocksToMarkdown, canonicalBlocksToSegments, markdownToCanonicalBlocks, segmentsToCanonicalBlocks } from "../../shared/notion-markdown";
+import type { AppMode, CachedPageRecord, CreatePageRequest, DocumentSegment, OfflineMutation, PageDetailResponse, TreeResponse } from "../../shared/types";
+import { api, ApiError } from "./api";
+import { clearOfflineStorage, getAllOffline, getOffline, waitForOfflineWrites, writeOffline, type OfflineChange } from "./db";
+import { descendants, removeTreePages, updateTreePage } from "./tree";
+
+type PatchMutation = Extract<OfflineMutation, { kind: "patch_page" }>;
+type CreateMutation = Extract<OfflineMutation, { kind: "create_page" }>;
+type PageEdit = Partial<Pick<CachedPageRecord, "title" | "segments" | "blocks">>;
+
+interface WorkspaceSnapshot {
+  tree: TreeResponse | null;
+  activePageId: string | null;
+  page: CachedPageRecord | null;
+  conflict: boolean;
+  online: boolean;
+  syncing: boolean;
+  queued: number;
+  queueError: boolean;
+  storageLimited: boolean;
+  treeError: string | null;
+  pageError: string | null;
+  pageLoading: boolean;
+  expanded: readonly string[];
+}
+
+const editDelay = 700;
+const now = () => new Date().toISOString();
+const route = (id: string | null) => id ? "/p/" + encodeURIComponent(id) : "/";
+
+export function routePageId(): string | null {
+  const match = window.location.pathname.match(/^\/p\/([^/]+)\/?$/);
+  try {
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cachePage(page: PageDetailResponse, dirty = false, isLocalOnly = false): CachedPageRecord {
+  return { ...page, isLocalOnly, dirty, cachedAt: now() };
+}
+
+function revision(page: PageDetailResponse, title: string, segments: DocumentSegment[]): CachedPageRecord {
+  const blocks = segmentsToCanonicalBlocks(segments, page.blocks);
+  return cachePage({ ...page, title, segments, blocks, markdown: canonicalBlocksToMarkdown(blocks) }, true);
+}
+
+function patchMutation(page: CachedPageRecord, base: PageDetailResponse): PatchMutation {
+  return {
+    kind: "patch_page", queueId: "patch:" + page.id, pageId: page.id,
+    title: page.title, segments: page.segments, baseBlocks: base.blocks,
+    expectedLastEditedTime: base.lastEditedTime, updatedAt: now(), attempts: 0,
+  };
+}
+
+export class WorkspaceSync {
+  private tree: TreeResponse | null = null;
+  private pages = new Map<string, CachedPageRecord>();
+  private queue = new Map<string, OfflineMutation>();
+  private aliases = new Map<string, string>();
+  private subscribers = new Set<() => void>();
+  private activePageId: string | null = null;
+  private expanded: string[] = [];
+  private expandedInitialized = false;
+  private connected = false;
+  private online = navigator.onLine;
+  private storageLimited = false;
+  private treeError: string | null = null;
+  private pageError: string | null = null;
+  private pageLoading = false;
+  private epoch = 0;
+  private selection = 0;
+  private treeRequest = 0;
+  private editTimer?: ReturnType<typeof setTimeout>;
+  private flushInFlight?: Promise<void>;
+  private sending?: OfflineMutation;
+  private snapshot = this.readSnapshot();
+
+  private readSnapshot(): WorkspaceSnapshot {
+    const id = this.activePageId;
+    return {
+      tree: this.tree, activePageId: id, page: id ? this.pages.get(id) ?? null : null,
+      conflict: !!id && this.queue.get("patch:" + id)?.lastError === "CONFLICT",
+      online: this.online, syncing: !!this.flushInFlight, queued: this.queue.size,
+      queueError: [...this.queue.values()].some(({ lastError }) => !!lastError),
+      storageLimited: this.storageLimited, treeError: this.treeError, pageError: this.pageError,
+      pageLoading: this.pageLoading, expanded: this.expanded,
+    };
+  }
+
+  private publish() {
+    this.snapshot = this.readSnapshot();
+    for (const callback of this.subscribers) callback();
+  }
+
+  subscribe = (callback: () => void) => {
+    this.subscribers.add(callback);
+    return () => { this.subscribers.delete(callback); };
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  isResolvedPage(localId: string, remoteId: string) {
+    return this.aliases.get(localId) === remoteId;
+  }
+
+  private persist(changes: OfflineChange[]) {
+    const epoch = this.epoch;
+    return writeOffline(changes).then((stored) => {
+      if (epoch === this.epoch && !stored && !this.storageLimited) {
+        this.storageLimited = true;
+        this.publish();
+      }
+    });
+  }
+
+  private putPage(page: CachedPageRecord): OfflineChange {
+    this.pages.set(page.id, page);
+    return { store: "pages", value: page };
+  }
+
+  private putMutation(mutation: OfflineMutation): OfflineChange {
+    this.queue.set(mutation.queueId, mutation);
+    return { store: "queue", value: mutation };
+  }
+
+  private removeMutation(queueId: string): OfflineChange {
+    this.queue.delete(queueId);
+    return { store: "queue", remove: queueId };
+  }
+
+  private treeChange(): OfflineChange[] {
+    return this.tree ? [{ store: "tree", value: { key: "current", data: this.tree, cachedAt: now() } }] : [];
+  }
+
+  async hydrateFromCache(id = routePageId()): Promise<boolean> {
+    const epoch = this.epoch;
+    const pageId = id ? Promise.resolve(id) : getOffline("meta", "activePageId").then((record) =>
+      typeof record?.value === "string" ? record.value : null,
+    );
+    const [tree, queue, expanded, activeId, page] = await Promise.all([
+      getOffline("tree", "current"), getAllOffline("queue"), getOffline("meta", "expandedSectionIds"), pageId,
+      pageId.then((cachedId) => cachedId ? getOffline("pages", cachedId) : undefined),
+    ]);
+    if (epoch !== this.epoch) return false;
+    this.tree = tree?.data ?? null;
+    this.queue = new Map(queue.map((entry) => [entry.queueId, entry]));
+    this.activePageId = activeId;
+    if (!id && activeId) window.history.replaceState(window.history.state, "", route(activeId));
+    if (page) this.pages.set(page.id, page);
+    if (Array.isArray(expanded?.value)) {
+      this.expanded = expanded.value.filter((value): value is string => typeof value === "string");
+      this.expandedInitialized = true;
+    } else {
+      this.expandInbox();
+    }
+    this.revealActivePage();
+    this.publish();
+    return !!tree;
+  }
+
+  private expandInbox() {
+    if (!this.expandedInitialized && this.tree) {
+      this.expanded = this.tree.inboxPageId ? [this.tree.inboxPageId] : [];
+      this.expandedInitialized = true;
+    }
+  }
+
+  private revealActivePage() {
+    let id = this.activePageId;
+    const expanded = new Set(this.expanded);
+    const visited = new Set<string>();
+    while (id && !visited.has(id)) {
+      visited.add(id);
+      const parent: string | null | undefined = this.tree?.flatIndex[id]?.parentId;
+      if (!parent) break;
+      expanded.add(parent);
+      id = parent;
+    }
+    if (expanded.size !== this.expanded.length) this.expanded = [...expanded];
+  }
+
+  setExpanded(ids: string[]) {
+    this.expanded = ids;
+    this.publish();
+    void this.persist([{ store: "meta", value: { key: "expandedSectionIds", value: ids } }]);
+  }
+
+  async connect(online = navigator.onLine, mode?: AppMode) {
+    this.connected = true;
+    this.online = online;
+    this.publish();
+    if (mode) void this.persist([{ store: "meta", value: { key: "lastMode", value: mode } }]);
+    if (online) await this.retry();
+  }
+
+  listen() {
+    const offline = () => {
+      this.online = false;
+      this.publish();
+    };
+    const online = () => {
+      this.online = true;
+      this.publish();
+      void this.retry();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible" && navigator.onLine && this.connected) online();
+      else if (document.visibilityState === "hidden") void this.saveNow();
+    };
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }
+
+  async reset() {
+    this.epoch++;
+    clearTimeout(this.editTimer);
+    this.connected = false;
+    this.activePageId = null;
+    this.tree = null;
+    this.pages.clear();
+    this.queue.clear();
+    this.aliases.clear();
+    this.expanded = [];
+    this.expandedInitialized = false;
+    this.storageLimited = false;
+    this.treeError = this.pageError = null;
+    this.pageLoading = false;
+    this.flushInFlight = undefined;
+    this.sending = undefined;
+    this.publish();
+    await clearOfflineStorage();
+  }
+
+  async refreshTree() {
+    if (!this.connected || !this.online) return;
+    const epoch = this.epoch;
+    const request = ++this.treeRequest;
+    try {
+      let tree = await api.tree();
+      if (epoch !== this.epoch || request !== this.treeRequest) return;
+      for (const mutation of this.queue.values()) {
+        if (mutation.kind === "delete_page") {
+          tree = removeTreePages(tree, descendants(tree, mutation.pageId));
+        } else {
+          const id = mutation.kind === "create_page" ? mutation.localId : mutation.pageId;
+          const page = this.pages.get(id) ?? await getOffline("pages", id);
+          if (epoch !== this.epoch || request !== this.treeRequest) return;
+          if (page && this.queue.get(mutation.queueId) === mutation && (mutation.kind === "create_page" || tree.flatIndex[id])) {
+            tree = updateTreePage(tree, page);
+          }
+        }
+      }
+      this.tree = tree;
+      this.expandInbox();
+      this.revealActivePage();
+      this.treeError = null;
+      this.publish();
+      await this.persist([
+        ...this.treeChange(), { store: "meta", value: { key: "lastTreeSyncAt", value: tree.syncedAt } },
+      ]);
+    } catch (error) {
+      if (epoch !== this.epoch || request !== this.treeRequest) return;
+      this.treeError = error instanceof Error ? error.message : "Could not load the workspace.";
+      this.publish();
+    }
+  }
+
+  async openPage(id: string | null, history: "push" | "replace" | "none" = "push", flushPrevious = true) {
+    const pageId = id ? this.aliases.get(id) ?? id : null;
+    if (flushPrevious && pageId !== this.activePageId) void this.saveNow();
+    const selection = ++this.selection;
+    const epoch = this.epoch;
+    const desiredRoute = route(pageId);
+    if (desiredRoute !== window.location.pathname) {
+      if (history === "push") window.history.pushState(null, "", desiredRoute);
+      else if (history === "replace" || (pageId && pageId !== id)) {
+        window.history.replaceState(window.history.state, "", desiredRoute);
+      }
+    }
+    this.activePageId = pageId;
+    this.pageError = null;
+    this.pageLoading = !!pageId && !this.pages.has(pageId);
+    this.revealActivePage();
+    void this.persist([{ store: "meta", value: { key: "activePageId", value: pageId } }]);
+    this.publish();
+    if (!pageId) return;
+
+    if (!this.pages.has(pageId)) {
+      const cached = await getOffline("pages", pageId);
+      if (epoch !== this.epoch || selection !== this.selection) return;
+      if (cached && !this.pages.has(pageId)) this.pages.set(pageId, cached);
+      this.pageLoading = !this.pages.has(pageId);
+      this.publish();
+    }
+    if (this.connected && this.online && !pageId.startsWith("local-")) {
+      await this.refreshPage();
+    } else if (selection === this.selection) {
+      this.pageLoading = false;
+      this.publish();
+    }
+  }
+
+  async refreshPage() {
+    const id = this.activePageId;
+    if (!id || !this.connected || !this.online || id.startsWith("local-")) return;
+    const before = this.pages.get(id);
+    if (before?.dirty || this.queue.has("delete:" + id)) return;
+    const epoch = this.epoch;
+    const selection = this.selection;
+    this.pageError = null;
+
+    try {
+      const page = await api.page(id);
+      if (epoch !== this.epoch || this.pages.get(id) !== before || this.queue.has("delete:" + id)) return;
+      await this.persist([this.putPage(cachePage(page))]);
+    } catch (error) {
+      if (epoch === this.epoch && selection === this.selection) {
+        this.pageError = error instanceof Error ? error.message : "Could not load this note.";
+      }
+    } finally {
+      if (epoch === this.epoch) {
+        if (selection === this.selection) this.pageLoading = false;
+        this.publish();
+      }
+    }
+  }
+
+  editPage(id: string, edit: PageEdit) {
+    id = this.aliases.get(id) ?? id;
+    const page = this.pages.get(id);
+    if (!page || this.queue.has("delete:" + id)) return;
+    const blocks = edit.blocks ?? (edit.segments ? segmentsToCanonicalBlocks(edit.segments, page.blocks) : page.blocks);
+    const segments = edit.segments ?? (edit.blocks ? canonicalBlocksToSegments(blocks) : page.segments);
+    const title = edit.title ?? page.title;
+    const updated = cachePage({
+      ...page, title, segments, blocks,
+      markdown: edit.blocks || edit.segments ? canonicalBlocksToMarkdown(blocks) : page.markdown,
+    }, true, page.isLocalOnly);
+    const changes = [this.putPage(updated)];
+    const pendingCreate = this.queue.get("create:" + id);
+    if (pendingCreate?.kind === "create_page") {
+      changes.push(this.putMutation({ ...pendingCreate, title, markdown: updated.markdown, updatedAt: now() }));
+    } else {
+      const pendingPatch = this.queue.get("patch:" + id);
+      const patch = pendingPatch?.kind === "patch_page" ? pendingPatch : patchMutation(updated, page);
+      changes.push(this.putMutation({ ...patch, title, segments, updatedAt: now() }));
+    }
+    if (this.tree && (title !== page.title || !page.dirty)) {
+      this.tree = updateTreePage(this.tree, updated);
+      changes.push(...this.treeChange());
+    }
+    void this.persist(changes);
+    this.publish();
+    this.scheduleFlush();
+  }
+
+  createPage(input: CreatePageRequest): string {
+    const tree = this.tree;
+    if (!tree) throw new Error("Open a workspace before capturing a note.");
+    const parentId = input.parentId || tree.inboxPageId;
+    const parent = tree.flatIndex[parentId];
+    if (!parent) throw new Error("Choose a parent for this note.");
+    const localId = "local-" + crypto.randomUUID();
+    const createdAt = now();
+    const title = input.title.trim() || "Untitled";
+    const markdown = input.markdown ?? "";
+    const blocks = markdownToCanonicalBlocks(markdown);
+    const icon = input.icon ?? null;
+    const page = cachePage({
+      id: localId, title, icon, parentId, sectionId: parent.sectionId,
+      pathTitles: [...parent.pathTitles, title], url: null, createdTime: createdAt,
+      lastEditedTime: createdAt, blocks, segments: canonicalBlocksToSegments(blocks),
+      markdown, opaqueBlocks: [], syncedAt: createdAt,
+    }, true, true);
+    this.tree = updateTreePage(tree, page);
+    const mutation: CreateMutation = {
+      queueId: "create:" + localId, kind: "create_page", localId, parentId,
+      title, markdown, icon, createdAt, updatedAt: createdAt, attempts: 0,
+    };
+    void this.persist([this.putPage(page), this.putMutation(mutation), ...this.treeChange()]);
+    void this.openPage(localId, "push", false);
+    void this.saveNow();
+    return localId;
+  }
+
+  async deletePage(id: string) {
+    id = this.aliases.get(id) ?? id;
+    const subtree = descendants(this.tree, id);
+    const changes: OfflineChange[] = [];
+    for (const child of subtree) {
+      this.pages.delete(child);
+      changes.push({ store: "pages", remove: child }, this.removeMutation("patch:" + child));
+      if (this.sending?.kind !== "create_page" || this.sending.localId !== child) {
+        changes.push(this.removeMutation("create:" + child));
+      }
+    }
+    if (!id.startsWith("local-")) {
+      changes.push(this.putMutation({
+        queueId: "delete:" + id, kind: "delete_page", pageId: id, updatedAt: now(), attempts: 0,
+      }));
+    }
+    if (this.tree) this.tree = removeTreePages(this.tree, subtree);
+    const saved = this.persist([...changes, ...this.treeChange()]);
+    if (this.activePageId && subtree.has(this.activePageId)) void this.openPage(null, "replace", false);
+    else this.publish();
+    await saved;
+    void this.saveNow();
+  }
+
+  private scheduleFlush() {
+    clearTimeout(this.editTimer);
+    this.editTimer = setTimeout(() => {
+      this.editTimer = undefined;
+      void this.flushQueue();
+    }, editDelay);
+  }
+
+  saveNow() {
+    clearTimeout(this.editTimer);
+    this.editTimer = undefined;
+    return this.flushQueue();
+  }
+
+  async retry() {
+    if (!this.connected) return;
+    this.online = navigator.onLine;
+    this.publish();
+    if (!this.online) return;
+    const epoch = this.epoch;
+    await this.saveNow();
+    if (epoch === this.epoch) await Promise.all([this.refreshTree(), this.refreshPage()]);
+  }
+
+  flushQueue(): Promise<void> {
+    if (this.flushInFlight) return this.flushInFlight;
+    if (!this.connected || !this.online || !navigator.onLine || !this.queue.size) return Promise.resolve();
+    const epoch = this.epoch;
+    const flush = this.drain(epoch).finally(() => {
+      if (epoch !== this.epoch) return;
+      this.flushInFlight = undefined;
+      this.publish();
+    });
+    this.flushInFlight = flush;
+    this.publish();
+    return flush;
+  }
+
+  private async drain(epoch: number) {
+    // Wait for queued changes to reach IndexedDB before issuing a remote mutation.
+    await waitForOfflineWrites();
+    if (epoch !== this.epoch) return;
+    await Promise.all([...this.queue.values()].map(async (mutation) => {
+      if (mutation.kind !== "create_page" || this.pages.has(mutation.localId)) return;
+      const draft = await getOffline("pages", mutation.localId);
+      if (epoch === this.epoch && draft && this.queue.get(mutation.queueId) === mutation && !this.pages.has(draft.id)) {
+        this.pages.set(draft.id, draft);
+      }
+    }));
+    while (epoch === this.epoch && this.online && navigator.onLine) {
+      const mutation = [...this.queue.values()]
+        .filter((entry) => {
+          if (entry.lastError === "CONFLICT") return false;
+          return entry.kind === "create_page" ? !entry.parentId.startsWith("local-") : !entry.pageId.startsWith("local-");
+        })
+        .sort((a, b) => {
+          const timeA = a.kind === "create_page" ? a.createdAt : a.updatedAt;
+          const timeB = b.kind === "create_page" ? b.createdAt : b.updatedAt;
+          return timeA.localeCompare(timeB);
+        })[0];
+      if (!mutation || this.editTimer) return;
+      this.sending = mutation;
+      try {
+        if (mutation.kind === "create_page") {
+          if (!this.pages.has(mutation.localId)) throw new Error("The local draft could not be opened.");
+          const { title, parentId, markdown, icon } = mutation;
+          const page = await api.createPage({ title, parentId, markdown, icon });
+          if (epoch !== this.epoch) return;
+          await this.reconcileCreate(mutation, page);
+        } else if (mutation.kind === "patch_page") {
+          const { pageId, title, segments, baseBlocks, expectedLastEditedTime, forceOverwrite } = mutation;
+          const { page } = await api.patchPage(pageId, { title, segments, baseBlocks, expectedLastEditedTime, forceOverwrite });
+          if (epoch !== this.epoch) return;
+          await this.reconcilePatch(mutation, page);
+        } else {
+          try {
+            await api.deletePage(mutation.pageId);
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+          }
+          if (epoch !== this.epoch) return;
+          ++this.treeRequest;
+          await this.persist([this.removeMutation(mutation.queueId)]);
+        }
+      } catch (error) {
+        if (epoch !== this.epoch) return;
+        const current = this.queue.get(mutation.queueId);
+        if (current) {
+          const conflict = error instanceof ApiError && error.status === 409 && current.kind === "patch_page";
+          const lastError = conflict ? "CONFLICT" : error instanceof Error ? error.message : "Sync failed.";
+          await this.persist([this.putMutation({ ...current, attempts: current.attempts + 1, lastError })]);
+          if (!conflict) return;
+        }
+      } finally {
+        if (epoch === this.epoch) {
+          this.sending = undefined;
+          this.publish();
+        }
+      }
+    }
+  }
+
+  private async reconcileCreate(sent: CreateMutation, remote: PageDetailResponse) {
+    const { localId } = sent;
+    const epoch = this.epoch;
+    const selection = this.selection;
+    const local = this.pages.get(localId);
+    const active = this.activePageId === localId;
+    const pending = this.queue.get(sent.queueId);
+    this.aliases.set(localId, remote.id);
+    this.pages.delete(localId);
+    ++this.treeRequest;
+    const changes: OfflineChange[] = [{ store: "pages", remove: localId }, this.removeMutation(sent.queueId)];
+    if (local) {
+      const changed = pending?.kind === "create_page" && (pending.title !== sent.title || pending.markdown !== sent.markdown);
+      const page = changed ? revision(remote, local.title, local.segments) : cachePage(remote);
+      changes.push(this.putPage(page));
+      if (changed) changes.push(this.putMutation(patchMutation(page, remote)));
+      if (this.tree) this.tree = updateTreePage(this.tree, page, localId);
+    } else {
+      changes.push(this.putMutation({
+        kind: "delete_page", queueId: "delete:" + remote.id, pageId: remote.id, attempts: 0, updatedAt: now(),
+      }));
+    }
+    for (const mutation of this.queue.values()) {
+      if (mutation.kind === "create_page" && mutation.parentId === localId) {
+        changes.push(this.putMutation({ ...mutation, parentId: remote.id }));
+        const child = this.pages.get(mutation.localId);
+        if (child) changes.push(this.putPage({ ...child, parentId: remote.id }));
+      } else if (mutation.kind !== "create_page" && mutation.pageId === localId) {
+        changes.push(this.removeMutation(mutation.queueId));
+        changes.push(this.putMutation({
+          ...mutation, pageId: remote.id, queueId: mutation.queueId.replace(localId, remote.id),
+        }));
+      }
+    }
+    if (this.expanded.includes(localId)) {
+      this.expanded = this.expanded.map((id) => id === localId ? remote.id : id);
+      changes.push({ store: "meta", value: { key: "expandedSectionIds", value: this.expanded } });
+    }
+    if (active) {
+      this.activePageId = remote.id;
+      changes.push({ store: "meta", value: { key: "activePageId", value: remote.id } });
+    }
+    await this.persist([...changes, ...this.treeChange()]);
+    if (active && epoch === this.epoch && selection === this.selection && routePageId() === localId) {
+      window.history.replaceState(window.history.state, "", route(remote.id));
+    }
+  }
+
+  private async reconcilePatch(sent: PatchMutation, remote: PageDetailResponse) {
+    const pending = this.queue.get(sent.queueId);
+    if (pending?.kind !== "patch_page") return;
+    ++this.treeRequest;
+    const changed = sent !== pending;
+    const page = changed ? revision(remote, pending.title, pending.segments) : cachePage(remote);
+    const queueChange = changed
+      ? this.putMutation(patchMutation(page, remote))
+      : this.removeMutation(sent.queueId);
+    if (this.tree) this.tree = updateTreePage(this.tree, page);
+    await this.persist([queueChange, this.putPage(page), ...this.treeChange()]);
+  }
+
+  async loadLatest(id: string) {
+    const epoch = this.epoch;
+    const pending = this.queue.get("patch:" + id);
+    if (pending?.lastError !== "CONFLICT") return;
+    const remote = await api.page(id);
+    if (epoch !== this.epoch) return;
+    if (this.queue.get(pending.queueId) !== pending) {
+      throw new Error("The draft changed while loading the latest note. Try again when you’re ready to discard it.");
+    }
+    const page = cachePage(remote);
+    ++this.treeRequest;
+    if (this.tree) this.tree = updateTreePage(this.tree, page);
+    await this.persist([this.removeMutation(pending.queueId), this.putPage(page), ...this.treeChange()]);
+    this.publish();
+  }
+
+  async keepMine(id: string) {
+    const pending = this.queue.get("patch:" + id);
+    if (pending?.kind !== "patch_page" || pending.lastError !== "CONFLICT") return;
+    const saved = this.persist([this.putMutation({ ...pending, lastError: undefined, forceOverwrite: true })]);
+    this.publish();
+    await saved;
+    await this.saveNow();
+  }
+}
