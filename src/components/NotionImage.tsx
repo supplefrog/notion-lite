@@ -9,7 +9,7 @@ function ImageFrame({ blockId, initialUrl, expired, caption }: {
 }) {
   const [url, setUrl] = useState(expired ? "" : initialUrl);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [zoom, setZoom] = useState(false);
+  const [zoom, setZoom] = useState<"open" | "closing">();
   const automaticAttempt = useRef(false);
   const mounted = useRef(false);
 
@@ -42,12 +42,13 @@ function ImageFrame({ blockId, initialUrl, expired, caption }: {
       {blockId && <button className="button" type="button" onClick={() => { void recover(true); }}>Retry image</button>}
       {!blockId && initialUrl && <button className="button" type="button" onClick={() => setStatus("loading")}>Retry image</button>}
     </div> : <button type="button" className="image-frame" data-loading={status === "loading"}
-      disabled={status !== "ready"} aria-label={caption ? "Zoom image: " + caption : "Zoom image"} onClick={() => setZoom(true)}>
+      disabled={status !== "ready"} aria-label={caption ? "Zoom image: " + caption : "Zoom image"} onClick={() => setZoom("open")}>
       {url && <img src={url} alt={caption || "Note image"} onLoad={() => setStatus("ready")}
         onError={() => { void recover(); }} decoding="async" referrerPolicy="no-referrer" />}
     </button>}
     {caption && <figcaption>{caption}</figcaption>}
-    {zoom && <Modal title="Image" close={() => setZoom(false)} className="lightbox">
+    {zoom && <Modal title="Image" open={zoom === "open"} close={() => setZoom("closing")}
+      onExited={() => setZoom(undefined)} className="lightbox">
       <img src={url} alt={caption || "Note image"} referrerPolicy="no-referrer" />
     </Modal>}
   </figure>;

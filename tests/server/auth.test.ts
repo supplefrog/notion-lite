@@ -107,10 +107,30 @@ describe("CSRF guard", () => {
 });
 
 describe("runtime configuration", () => {
+  it("accepts CRLF-terminated bindings for login and session verification without trimming other whitespace", async () => {
+    const passphrase = "  private note\nphrase ";
+    const sessionSecret = "  test signing\r\n secret ";
+    const clean = { NOTION_MODE: "mock", APP_PASSPHRASE: passphrase, SESSION_SECRET: sessionSecret };
+    const env = { ...clean, APP_PASSPHRASE: passphrase + "\r\n", SESSION_SECRET: sessionSecret + "\r\n\n" };
+    expect(resolveRuntimeConfig(env)).toMatchObject({ configured: true, passphrase, sessionSecret });
+
+    const app = createApp();
+    const login = await app.request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ passphrase }),
+    }, env);
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get("Set-Cookie")!.split(";", 1)[0];
+    const status = await app.request("/api/auth/status", { headers: { Cookie: cookie } }, clean);
+    expect(await status.json()).toMatchObject({ authenticated: true });
+  });
+
   const incomplete: [AppBindings, "mock" | "notion"][] = [
     [{}, "notion"], [{ NOTION_TOKEN: "token", APP_PASSPHRASE: "pass" }, "notion"],
     [{ NOTION_MODE: "mock" }, "mock"], [{ NOTION_MODE: "mock", DEV_ALLOW_MOCK: "false", SESSION_SECRET: "secret" }, "mock"],
     [{ NOTION_TOKEN: "token", DEV_ALLOW_MOCK: "true" }, "notion"],
+    [{ ...local, APP_PASSPHRASE: "\r\n" }, "mock"],
+    [{ NOTION_MODE: "mock", APP_PASSPHRASE: "pass", SESSION_SECRET: "\r\n" }, "mock"],
   ];
 
   it.each(incomplete)("fails closed when required settings are absent %#", async (env, mode) => {

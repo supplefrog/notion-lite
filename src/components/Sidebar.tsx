@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { TreeNode, TreeResponse } from "../../shared/types";
 import { getResolvedTheme, getThemePreference, setThemePreference, subscribeToTheme } from "../lib/theme";
 import { BrandMark, Icon, MenuIcon, ThemeIcon } from "./Icons";
@@ -13,6 +13,9 @@ interface TreeProps {
 
 function TreeBranch({ node, activeId, expanded, openPage, toggle }: TreeProps & { node: TreeNode }) {
   const open = expanded.includes(node.id);
+  const hasChildren = node.children.length > 0;
+  const [visited, setVisited] = useState(open);
+  if (open && !visited) setVisited(true);
   return <li className="tree-branch" data-section={node.isSection}>
     <div className="tree-row" data-current={activeId === node.id}>
       {node.children.length > 0 ? <button className="icon-button disclosure" type="button" title={open ? "Collapse" : "Expand"}
@@ -28,79 +31,33 @@ function TreeBranch({ node, activeId, expanded, openPage, toggle }: TreeProps & 
         <span className="tree-title">{node.title}</span>
       </a>
     </div>
-    {open && node.children.length > 0 && <ul className="tree-children">
-      {node.children.map((child) => <TreeBranch key={child.id} node={child} activeId={activeId}
-        expanded={expanded} openPage={openPage} toggle={toggle} />)}
-    </ul>}
+    {hasChildren && <div className="tree-disclosure" data-expanded={open} inert={!open} aria-hidden={!open || undefined}>
+      <div className="tree-clip">
+        {(open || visited) && <ul className="tree-children">
+          {node.children.map((child) => <TreeBranch key={child.id} node={child} activeId={activeId}
+            expanded={expanded} openPage={openPage} toggle={toggle} />)}
+        </ul>}
+      </div>
+    </div>}
   </li>;
 }
 
 export function Sidebar({ tree, treeError, mobile, open, close, search, capture, signOut, ...treeProps }:
   TreeProps & { tree: TreeResponse | null; treeError: string | null; mobile: boolean; open: boolean; close: () => void;
     search: () => void; capture: () => void; signOut: () => void }) {
-  const sidebar = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const gesture = useRef<{ pointer: number; x: number; y: number; swiping: boolean } | undefined>(undefined);
   const dark = useSyncExternalStore(subscribeToTheme, getResolvedTheme) === "dark";
   const preference = useSyncExternalStore(subscribeToTheme, getThemePreference);
   const nextPreference = nextTheme[preference];
 
   useEffect(() => {
     if (mobile && open) closeButton.current?.focus({ preventScroll: true });
-    if (!open) resetSwipe();
   }, [mobile, open]);
-
-  function resetSwipe() {
-    gesture.current = undefined;
-    const element = sidebar.current;
-    if (element) {
-      element.removeAttribute("data-swiping");
-      element.style.removeProperty("--swipe-offset");
-    }
-  }
-
-  function start(event: PointerEvent<HTMLElement>) {
-    if (!mobile || !open || event.pointerType === "mouse" || !event.isPrimary) return;
-    gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, swiping: false };
-  }
-
-  function move(event: PointerEvent<HTMLElement>) {
-    const drag = gesture.current;
-    if (!drag || event.pointerId !== drag.pointer) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (!drag.swiping) {
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
-        resetSwipe();
-        return;
-      }
-      if (dx >= -12 || Math.abs(dy) >= Math.abs(dx)) return;
-      drag.swiping = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.currentTarget.dataset.swiping = "true";
-    }
-    event.currentTarget.style.setProperty("--swipe-offset", `${Math.min(0, dx)}px`);
-  }
-
-  function end(event: PointerEvent<HTMLElement>) {
-    const drag = gesture.current;
-    if (!drag || drag.pointer !== event.pointerId) return;
-    if (drag.swiping && drag.x - event.clientX > 64) close();
-    resetSwipe();
-  }
-
-  function cancel(event: PointerEvent<HTMLElement>) {
-    if (gesture.current?.pointer === event.pointerId) resetSwipe();
-  }
 
   return <>
     {mobile && <div className="drawer-scrim" data-open={open} aria-hidden="true" onClick={close} />}
-    <aside id="workspace-navigation" ref={sidebar} className="sidebar" data-open={open} inert={!open}
-      role={mobile ? "dialog" : undefined} aria-modal={mobile && open ? true : undefined} aria-label="Workspace navigation"
-      onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel}
-      onLostPointerCapture={(event) => {
-        if (event.target === event.currentTarget) cancel(event);
-      }}>
+    <aside id="workspace-navigation" className="sidebar" data-open={open} inert={!open} aria-hidden={!open || undefined}
+      role={mobile ? "dialog" : undefined} aria-modal={mobile && open ? true : undefined} aria-label="Workspace navigation">
       <header className="sidebar-header">
         {mobile && <button className="icon-button" type="button" aria-label="Close navigation" ref={closeButton}
           onClick={close}><MenuIcon open={open} /></button>}

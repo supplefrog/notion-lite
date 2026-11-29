@@ -9,7 +9,7 @@ let theme: "light" | "dark" = "light";
 function applyTheme() {
   theme = preference === "system" ? (media?.matches ? "dark" : "light") : preference;
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#131315" : "#FCFCFA");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0E1118" : "#F6F7FB");
   for (const subscribe of subscribers) subscribe();
 }
 

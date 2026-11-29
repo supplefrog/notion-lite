@@ -7,12 +7,15 @@ import { NoteEditor } from "./components/NoteEditor";
 import { QuickCaptureModal } from "./components/QuickCaptureModal";
 import { SearchPalette } from "./components/SearchPalette";
 import { Sidebar } from "./components/Sidebar";
+import { ThumbDock } from "./components/ThumbDock";
 import { Toast } from "./components/Toast";
 import { TopBar, type SyncLabel } from "./components/TopBar";
 import { advanceApiSession, api, setUnauthorizedHandler } from "./lib/api";
+import { useDrawerSwipe } from "./lib/drawer-swipe";
 import { routePageId, WorkspaceSync } from "./lib/sync";
 
 type Overlay = "search" | "capture" | "archive" | "signout";
+type OverlayState = { kind: Overlay; closing: boolean; archiveId?: string };
 
 function useMobileLayout() {
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 899.98px)").matches);
@@ -34,7 +37,9 @@ export default function App() {
   const [editing, setEditing] = useState(false);
   const [desktopSidebar, setDesktopSidebar] = useState(true);
   const [mobileDrawer, setMobileDrawer] = useState(false);
-  const [overlay, setOverlay] = useState<Overlay>();
+  const [overlay, setOverlay] = useState<OverlayState>();
+  const [scrolled, setScrolled] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
   const [toast, setToast] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -42,7 +47,11 @@ export default function App() {
   const sidebarOpen = mobile ? mobileDrawer : desktopSidebar;
   const modalDrawer = mobile && mobileDrawer;
   const sidebarToggle = useRef<HTMLButtonElement>(null);
-  const noteScroll = useRef<HTMLDivElement>(null);
+  const noteScroll = useRef<HTMLElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const dockEdit = useRef<HTMLButtonElement>(null);
+  const scrollAnchor = useRef(0);
+  const restoreEditFocus = useRef(false);
   const previousPage = useRef<string | null>(null);
   const restoringDrawerFocus = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -134,11 +143,11 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (!modalDrawer && restoringDrawerFocus.current) {
+    if (!modalDrawer && !overlay && restoringDrawerFocus.current) {
       restoringDrawerFocus.current = false;
       sidebarToggle.current?.focus({ preventScroll: true });
     }
-  }, [modalDrawer]);
+  }, [modalDrawer, overlay]);
 
   useEffect(() => {
     if (!mobile) setMobileDrawer(false);
@@ -150,14 +159,77 @@ export default function App() {
     else setMobileDrawer(true);
   }, [mobile, mobileDrawer, closeDrawer]);
 
-  const openOverlay = useCallback((value: Overlay) => {
+  const drawerSwipe = useDrawerSwipe({
+    enabled: mobile && !overlay, open: modalDrawer, reading: !editing,
+    onOpen: () => setMobileDrawer(true), onClose: closeDrawer,
+  });
+
+  const openOverlay = useCallback((kind: Overlay) => {
     setSignOutError("");
-    setOverlay(value);
+    setOverlay({ kind, closing: false, archiveId: kind === "archive" ? workspace.getSnapshot().page?.id : undefined });
+  }, [workspace]);
+
+  const dismissOverlay = useCallback(() => {
+    setOverlay((current) => current ? { ...current, closing: true } : current);
   }, []);
+
+  const finishOverlay = useCallback(() => {
+    setOverlay((current) => current?.closing ? undefined : current);
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = shell.current;
+    const viewport = window.visualViewport;
+    if (!element || !viewport || !mobile || session !== "open") return;
+    const measure = () => {
+      const offset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      element.style.setProperty("--keyboard-offset", `${offset}px`);
+      element.dataset.keyboard = String(offset > 0);
+    };
+    measure();
+    viewport.addEventListener("resize", measure);
+    viewport.addEventListener("scroll", measure);
+    return () => {
+      viewport.removeEventListener("resize", measure);
+      viewport.removeEventListener("scroll", measure);
+      element.style.removeProperty("--keyboard-offset");
+      delete element.dataset.keyboard;
+    };
+  }, [mobile, session]);
+
+  function handleScroll(element: HTMLElement) {
+    const top = element.scrollTop;
+    setScrolled(top > 1);
+    if (!mobile || editing) return;
+    const distance = top - scrollAnchor.current;
+    const nearEdge = top <= 24 || element.scrollHeight - top - element.clientHeight <= 48;
+    if (nearEdge || Math.abs(distance) >= 12) {
+      setDockHidden(!nearEdge && distance > 0);
+      scrollAnchor.current = top;
+    }
+  }
+
+  function toggleEditing() {
+    if (editing) {
+      void workspace.saveNow();
+      restoreEditFocus.current = mobile && document.documentElement.dataset.inputModality === "keyboard";
+    }
+    setDockHidden(false);
+    scrollAnchor.current = noteScroll.current?.scrollTop ?? 0;
+    setEditing(!editing);
+  }
+
+  useLayoutEffect(() => {
+    if (!editing && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      dockEdit.current?.focus({ preventScroll: true });
+    }
+  }, [editing]);
 
   useEffect(() => {
     if (session !== "open") return;
     function shortcut(event: KeyboardEvent) {
+      if (mobile && event.key === "Tab") setDockHidden(false);
       if (event.key === "Escape" && modalDrawer && !overlay) {
         event.preventDefault();
         closeDrawer();
@@ -176,7 +248,7 @@ export default function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [session, modalDrawer, overlay, closeDrawer, openOverlay, state.tree?.inboxPageId, workspace, toggleSidebar]);
+  }, [session, mobile, modalDrawer, overlay, closeDrawer, openOverlay, state.tree?.inboxPageId, workspace, toggleSidebar]);
 
   useLayoutEffect(() => {
     const id = state.activePageId;
@@ -185,14 +257,17 @@ export default function App() {
     previousPage.current = id;
     if (before && id && workspace.isResolvedPage(before, id)) return;
     if (noteScroll.current) noteScroll.current.scrollTop = 0;
+    scrollAnchor.current = 0;
+    setScrolled(false);
+    setDockHidden(false);
   }, [state.activePageId, workspace]);
 
   const navigate = useCallback((id: string | null, fromHistory = false) => {
     if (id !== workspace.getSnapshot().activePageId) setEditing(false);
     void workspace.openPage(id, fromHistory ? "none" : "push");
     if (modalDrawer) closeDrawer();
-    setOverlay(undefined);
-  }, [workspace, modalDrawer, closeDrawer]);
+    dismissOverlay();
+  }, [workspace, modalDrawer, closeDrawer, dismissOverlay]);
 
   useEffect(() => {
     if (session !== "open") return;
@@ -228,7 +303,7 @@ export default function App() {
     workspace.createPage(input);
     setEditing(false);
     if (modalDrawer) closeDrawer();
-    setOverlay(undefined);
+    dismissOverlay();
   }
 
   const { page, activePageId, online, syncing, queued, tree, queueError, pageError, treeError, pageLoading } = state;
@@ -238,7 +313,8 @@ export default function App() {
   const retry = () => { void workspace.retry(); };
   const breadcrumb = (activePageId ? tree?.flatIndex[activePageId]?.pathTitles ?? page?.pathTitles : undefined)
     ?.slice(0, -1).join(" / ") || "Workspace";
-  const closeOverlay = () => { if (!signingOut) setOverlay(undefined); };
+  const closeOverlay = () => { if (!signingOut) dismissOverlay(); };
+  const presence = { open: !overlay?.closing, onExited: finishOverlay };
 
   async function copy() {
     if (!page) return;
@@ -255,21 +331,23 @@ export default function App() {
   </main>;
   if (session === "locked") return <LockScreen status={authStatus} notice={notice} onUnlock={(mode) => { void unlock(mode); }} />;
 
-  return <div className="app-shell" data-mobile={mobile} data-sidebar={sidebarOpen}>
+  return <div className="app-shell" ref={shell} data-mobile={mobile} data-sidebar={sidebarOpen} {...drawerSwipe}>
     <Sidebar tree={tree} treeError={treeError} mobile={mobile} open={sidebarOpen} close={closeDrawer}
       activeId={activePageId} expanded={state.expanded} openPage={navigate}
       toggle={(id) => workspace.setExpanded(state.expanded.includes(id) ? state.expanded.filter((item) => item !== id) : [...state.expanded, id])}
       search={() => openOverlay("search")} capture={() => openOverlay("capture")} signOut={() => openOverlay("signout")} />
-    <div className="workspace-main" inert={modalDrawer}>
+    <div className="workspace-main" inert={modalDrawer} aria-hidden={modalDrawer || undefined}>
       <TopBar toggleRef={sidebarToggle} mobile={mobile} sidebarOpen={sidebarOpen} onSidebar={toggleSidebar} breadcrumb={breadcrumb}
-        syncLabel={syncLabel} onRetry={retry} hasPage={!!activePageId} editable={!!page} editing={editing}
-        onToggleEdit={() => { if (editing) void workspace.saveNow(); setEditing(!editing); }}
+        syncLabel={syncLabel} onRetry={retry} hasPage={!!activePageId} editable={!!page} editing={editing} scrolled={scrolled}
+        onToggleEdit={toggleEditing}
         onRefresh={retry} onCopy={() => { void copy(); }} onArchive={() => openOverlay("archive")} />
-      <main className="note-scroll" ref={noteScroll} data-editing={editing}>
+      <main className="note-scroll" ref={noteScroll} data-editing={editing}
+        onScroll={(event) => handleScroll(event.currentTarget)}>
         {state.storageLimited && <p className="storage-warning" role="status">Offline storage is unavailable. Keep this tab open until your changes sync.</p>}
         {page ? <>
           {pageError && <p className="note-message error" role="status">{pageError}</p>}
           <NoteEditor page={page} editing={editing} conflict={state.conflict} onOpenPage={navigate}
+            onEnterEdit={toggleEditing} onDone={toggleEditing}
             onEdit={(edit) => workspace.editPage(page.id, edit)}
             onLoadLatest={() => workspace.loadLatest(page.id)} onKeepMine={() => workspace.keepMine(page.id)} />
         </> : <section className="empty-note">
@@ -277,27 +355,28 @@ export default function App() {
           <h1>{pageLoading ? "Opening note…" : activePageId ? "Note unavailable" : treeError ? "Workspace unavailable" : "Open a note"}</h1>
           {pageError || treeError ? <><p>{pageError || treeError}</p><button className="button" type="button" onClick={retry}>Retry</button></>
             : activePageId && !online ? <p>This note hasn’t been saved on this device.</p>
-              : !activePageId && <button className="button" type="button" onClick={() => openOverlay("search")}><Icon name="search" /> Search notes</button>}
+              : !activePageId && !mobile && <button className="button" type="button" onClick={() => openOverlay("search")}><Icon name="search" /> Search notes</button>}
         </section>}
       </main>
-      {!editing && !!tree?.inboxPageId && <button className="capture-fab" type="button" aria-label="Quick Capture"
-        aria-hidden={modalDrawer || undefined} data-drawer-open={modalDrawer}
-        title="Quick Capture" onClick={() => openOverlay("capture")}><Icon name="plus" /></button>}
+      {mobile && <ThumbDock hidden={modalDrawer || dockHidden} editing={editing} canEdit={!!page}
+        canCapture={!!tree?.inboxPageId} editRef={dockEdit} search={() => openOverlay("search")}
+        edit={toggleEditing} capture={() => openOverlay("capture")} />}
     </div>
-    {overlay === "capture" && tree && <QuickCaptureModal tree={tree} close={closeOverlay} onCreate={capture} />}
-    {overlay === "search" && <SearchPalette tree={tree} online={online} close={closeOverlay} onOpen={navigate} />}
-    {overlay === "archive" && page && <Modal title={page.id.startsWith("local-") ? "Discard this note?" : "Archive this note?"} close={closeOverlay}>
-      <p>{page.id.startsWith("local-") ? "The local draft and its edits will be removed." : "The note and its subpages will move to Notion’s trash when synced."}</p>
+    {overlay?.kind === "capture" && tree && <QuickCaptureModal tree={tree} close={closeOverlay} onCreate={capture} {...presence} />}
+    {overlay?.kind === "search" && <SearchPalette tree={tree} online={online} close={closeOverlay} onOpen={navigate} {...presence} />}
+    {overlay?.kind === "archive" && overlay.archiveId && <Modal key="archive" {...presence}
+      title={overlay.archiveId.startsWith("local-") ? "Discard this note?" : "Archive this note?"} close={closeOverlay}>
+      <p>{overlay.archiveId.startsWith("local-") ? "The local draft and its edits will be removed." : "The note and its subpages will move to Notion’s trash when synced."}</p>
       <div className="dialog-actions">
         <button className="button" data-initial-focus type="button" onClick={closeOverlay}>Cancel</button>
         <button className="button danger-button" type="button" onClick={() => {
-          setOverlay(undefined);
+          dismissOverlay();
           setEditing(false);
-          void workspace.deletePage(page.id);
-        }}>{page.id.startsWith("local-") ? "Discard note" : "Archive note"}</button>
+          if (overlay.archiveId) void workspace.deletePage(overlay.archiveId);
+        }}>{overlay.archiveId.startsWith("local-") ? "Discard note" : "Archive note"}</button>
       </div>
     </Modal>}
-    {overlay === "signout" && <Modal title="Sign out?" close={closeOverlay}>
+    {overlay?.kind === "signout" && <Modal key="signout" title="Sign out?" close={closeOverlay} {...presence}>
       <p>{queued ? "This will clear offline notes and any changes waiting to sync on this device." : "This will clear the notes stored on this device."}</p>
       {signOutError && <p role="alert" className="error">{signOutError}</p>}
       <div className="dialog-actions">

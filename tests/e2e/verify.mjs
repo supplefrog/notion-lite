@@ -166,7 +166,7 @@ async function verifyAuth(page, allowNetworkError) {
 }
 
 async function verifyTheme(page, colorScheme) {
-  const color = colorScheme === "light" ? "#FCFCFA" : "#131315";
+  const color = colorScheme === "light" ? "#F6F7FB" : "#0E1118";
   await page.waitForFunction(({ colorScheme, color }) => document.documentElement.dataset.theme === colorScheme &&
     document.querySelector('meta[name="theme-color"]')?.content === color, { colorScheme, color });
 }
@@ -191,19 +191,26 @@ async function verifyPwa(page) {
   assert.equal(await page.locator('link[rel="manifest"]').getAttribute("href"), "/manifest.webmanifest");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/");
+  assert.equal(manifest.theme_color, "#F6F7FB");
+  assert.equal(manifest.background_color, "#F6F7FB");
   assert(manifest.icons.some(({ type }) => type === "image/svg+xml"), "Missing SVG icon");
   assert(manifest.icons.some(({ sizes, type }) => sizes === "192x192" && type === "image/png"), "Missing 192px PNG icon");
   assert(manifest.icons.some(({ sizes, type, purpose }) => sizes === "512x512" && type === "image/png" && purpose === "any"), "Missing standard 512px PNG icon");
   assert(manifest.icons.some(({ sizes, type, purpose }) => sizes === "512x512" && type === "image/png" && purpose === "maskable"), "Missing maskable 512px PNG icon");
   for (const icon of manifest.icons) await verifyIcon(page, icon);
-  await verifyIcon(page, {
-    src: await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"), type: "image/png", sizes: "180x180",
-  });
+  const appleTouchIcon = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
+  await verifyIcon(page, { src: appleTouchIcon, type: "image/png", sizes: "180x180" });
   await page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.ready;
     return registration.active?.state === "activated" &&
       new URL(registration.active.scriptURL).pathname === "/sw.js" && !!navigator.serviceWorker.controller;
   });
+  const shellIcons = [...manifest.icons.map(({ src }) => src), appleTouchIcon];
+  const cachedIcons = await page.evaluate(async (paths) => {
+    const cache = await caches.open("notion-lite-shell-v2");
+    return (await Promise.all(paths.map((path) => cache.match(path)))).filter(Boolean).length;
+  }, shellIcons);
+  assert.equal(cachedIcons, shellIcons.length, "The versioned offline shell must contain every new icon");
   const [tree] = await Promise.all([
     waitForResponse(page, "GET", "/api/tree"), page.evaluate(async () => (await fetch("/api/tree")).status),
   ]);
@@ -220,7 +227,7 @@ async function verifyTree(page) {
     const branch = tree.locator(":scope > li").filter({ has: page.getByRole("link", { name: title, exact: true }) });
     const expand = button(branch, `Expand ${title}`);
     if (await expand.isVisible()) await expand.click();
-    assert.deepEqual((await branch.locator(":scope > ul > li > .tree-row .tree-title").allTextContents()).sort(), [...children].sort());
+    assert.deepEqual((await branch.locator(":scope > .tree-disclosure > .tree-clip > ul > li > .tree-row .tree-title").allTextContents()).sort(), [...children].sort());
   }
   for (const [title, child] of [["Buying Guides", keyboardTitle], ["Essays & Ideas", essayTitle]]) {
     const expand = button(navigation(page), `Expand ${title}`);
@@ -282,8 +289,14 @@ async function verifyReading(page) {
 async function verifyDrawer(page) {
   await openNote(page, essayTitle);
   const scroll = page.locator(".note-scroll");
+  await scroll.evaluate((element) => { element.scrollTop = Math.min(350, element.scrollHeight - element.clientHeight - 60); });
+  await page.locator('.topbar[data-scrolled="true"]').waitFor();
+  await page.waitForFunction(() => {
+    const dock = document.querySelector('.thumb-dock[data-hidden="true"]');
+    return dock && getComputedStyle(dock).opacity === "0" && dock.inert;
+  });
   const start = await scroll.evaluate((element) => {
-    element.scrollTop = Math.min(320, element.scrollHeight - element.clientHeight);
+    element.scrollTop -= 30;
     return element.scrollTop;
   });
   assert(start > 0, "Expected the mobile essay to scroll");
@@ -304,7 +317,7 @@ async function verifyDrawer(page) {
     await close.waitFor();
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Close navigation");
     await page.waitForFunction(() => {
-      const style = getComputedStyle(document.querySelector(".capture-fab"));
+      const style = getComputedStyle(document.querySelector(".thumb-dock"));
       return style.opacity === "0" && style.pointerEvents === "none";
     });
     assert.equal(await button(page, "Quick Capture").count(), 1, "Only the drawer capture action should be accessible");
@@ -313,7 +326,7 @@ async function verifyDrawer(page) {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
     assert.equal(await scrollTop(), start, "Opening or dismissing navigation moved the note");
   }
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".capture-fab")).opacity === "1");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".thumb-dock")).opacity === "1");
   await openNote(page, "To Do");
   assert.equal(await scrollTop(), 0, "Opening another note should reset scroll");
   await openNote(page, essayTitle);
@@ -322,6 +335,10 @@ async function verifyDrawer(page) {
 
 async function verifyModalityAndTheme(page) {
   await verifyTheme(page, "light");
+  const link = treeLink(page, "Reflections");
+  await link.click();
+  assert.equal(await link.evaluate((element) => document.activeElement === element && getComputedStyle(element).outlineStyle === "none"),
+    true, "A tree link should take pointer focus without a focus ring");
   const theme = (preference) => button(page, `${preference} theme`).filter({ hasText: preference });
   await theme("System").click();
   await verifyTheme(page, "dark");
@@ -353,7 +370,7 @@ async function verifyFormatting(page) {
   const bar = page.getByRole("group", { name: "Markdown formatting" });
   await bar.waitFor();
   const controls = bar.getByRole("button");
-  assert.equal(await controls.count(), 9);
+  assert.equal(await controls.count(), 10);
   for (const control of await controls.all()) {
     const box = await control.boundingBox();
     assert(box && box.width >= 44 && box.height >= 44, `${await control.getAttribute("aria-label")} must have a 44×44px hit area`);
@@ -372,8 +389,237 @@ async function verifyFormatting(page) {
     return element instanceof HTMLTextAreaElement && element.selectionStart === start && element.selectionEnd === start + length;
   }, { start: start + 2, length: selection.length });
   await field.fill(original);
-  await button(page, "Done editing").tap();
+  await button(bar, "Done editing").tap();
   await saved(page);
+}
+
+async function verifyMobileMotion(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", {
+    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const drawer = page.locator(".sidebar");
+  const open = button(page, "Open navigation");
+  const close = closeNavigation(page);
+  const dock = page.getByRole("group", { name: "Note shortcuts" });
+  const press = (control) => control.tap();
+  const pointerFocus = async (control) => {
+    assert.equal(await page.locator("html").getAttribute("data-input-modality"), "pointer");
+    assert.equal(await control.evaluate((element) => getComputedStyle(element).outlineStyle), "none");
+  };
+  const trackedProgress = () => page.locator(".app-shell").evaluate((element) =>
+    Number(element.style.getPropertyValue("--drawer-progress")));
+
+  await touch("touchStart", [12, 440]);
+  await touch("touchMove", [160, 440]);
+  await touch("touchEnd");
+  await open.waitFor();
+
+  await openNote(page, "Tools");
+  const pre = note(page).locator("pre").first();
+  const code = await pre.boundingBox();
+  const startLeft = await pre.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    return element.scrollLeft;
+  });
+  assert(startLeft > 0, "The fixture must have horizontal code overflow");
+  const codeY = Math.round(code.y + code.height / 2);
+  await touch("touchStart", [90, codeY]);
+  await touch("touchMove", [150, codeY]);
+  await touch("touchMove", [210, codeY]);
+  await touch("touchEnd");
+  await page.waitForFunction((left) => document.querySelector(".prose pre").scrollLeft < left, startLeft);
+  await open.waitFor();
+  await openNote(page, "To Do");
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+
+  await touch("touchStart", [65, 440]);
+  await touch("touchMove", [175, 440]);
+  assert(Math.abs(await trackedProgress() - 110 / 312) < .015, "Drawer should follow the finger 1:1");
+  const [drawerX, scrimOpacity, canvasX] = await page.evaluate(() => [
+    document.querySelector(".sidebar").getBoundingClientRect().x,
+    Number(getComputedStyle(document.querySelector(".drawer-scrim")).opacity),
+    document.querySelector(".workspace-main").getBoundingClientRect().x,
+  ]);
+  assert(Math.abs(drawerX + 202) < 2 && Math.abs(scrimOpacity - 110 / 312) < .02 && canvasX > 3,
+    "The drawer, scrim and canvas should move together");
+  await touch("touchCancel");
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+  await open.waitFor();
+
+  await touch("touchStart", [65, 440]);
+  await touch("touchMove", [165, 440]);
+  await touch("touchStart", [165, 440], [100, 490]);
+  await touch("touchEnd");
+  assert.equal(await trackedProgress(), 0, "Adding a touch must cancel the drag and clear progress");
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+
+  await touch("touchStart", [65, 440]);
+  await touch("touchMove", [100, 440]);
+  await touch("touchEnd");
+  await close.waitFor();
+  await page.waitForFunction(() => Math.abs(document.querySelector(".sidebar").getBoundingClientRect().x) < .1);
+  await pointerFocus(close);
+
+  const expand = button(navigation(page), "Collapse 1. Inbox");
+  const branch = treeLink(page, "1. Inbox").locator("xpath=../..").locator(":scope > .tree-disclosure");
+  const child = treeLink(page, "To Do");
+  const childIndent = await child.evaluate((element) =>
+    element.getBoundingClientRect().x - element.closest(".tree-disclosure").previousElementSibling.querySelector("a").getBoundingClientRect().x);
+  assert(Math.abs(childIndent - 16) < .01);
+  await branch.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.dataset.expanded !== "false") return;
+      observer.disconnect();
+      element.dataset.exitObserved = String(element.inert && element.getBoundingClientRect().height > 0 &&
+        element.getAnimations().some((animation) => animation.transitionProperty === "grid-template-rows"));
+    });
+    observer.observe(element, { attributes: true, attributeFilter: ["data-expanded"] });
+  });
+  await expand.focus();
+  await expand.press("Enter");
+  await page.waitForFunction(() => document.querySelector('.tree-disclosure[data-exit-observed]'));
+  assert.equal(await branch.getAttribute("data-exit-observed"), "true",
+    "Collapsing must make the subtree inert at the start of the grid transition");
+  assert.equal(await branch.evaluate((element) => {
+    const link = element.querySelector("a");
+    link.focus();
+    return document.activeElement === link;
+  }), false, "Collapsed tree links must skip focus");
+  await branch.evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+  assert.equal(await branch.evaluate((element) => element.getBoundingClientRect().height), 0);
+  await button(navigation(page), "Expand 1. Inbox").press("Enter");
+  assert.equal(await branch.evaluate((element) => element.inert), false);
+  await child.tap();
+  await heading(page, "To Do").waitFor();
+  await pointerFocus(open);
+
+  await press(open);
+  await close.waitFor();
+  await page.waitForFunction(() => Math.abs(document.querySelector(".sidebar").getBoundingClientRect().x) < .1);
+  await touch("touchStart", [240, 430]);
+  await touch("touchMove", [136, 430]);
+  assert(Math.abs(await trackedProgress() - (1 - 104 / 312)) < .015, "Closing should also follow the finger 1:1");
+  await touch("touchEnd");
+  await open.waitFor();
+  assert.equal(await drawer.getAttribute("data-open"), "false");
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+
+  // Hold a real opening transition mid-flight so scheduler timing cannot move the starting point.
+  await open.press("Enter");
+  await close.waitFor();
+  const partial = await drawer.evaluate((element) => {
+    const transition = element.getAnimations().find((animation) => animation.transitionProperty === "transform");
+    if (!transition) throw new Error("Expected the opening transform to be in flight");
+    transition.pause();
+    transition.currentTime = 42;
+    const bounds = element.getBoundingClientRect();
+    return bounds.right / bounds.width;
+  });
+  assert(partial > .15 && partial < .85);
+  await touch("touchStart", [180, 340]);
+  await touch("touchMove", [155, 340]);
+  await page.locator(".app-shell[data-drawer-dragging]").waitFor();
+  assert(Math.abs(await trackedProgress() - (partial - 25 / 312)) < .02);
+  await touch("touchMove", [65, 340]);
+  await touch("touchEnd");
+  await open.waitFor();
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+
+  const readTitle = await heading(page, "To Do").boundingBox();
+  const prose = note(page).getByText("This week", { exact: true });
+  const point = await prose.boundingBox();
+  await page.touchscreen.tap(point.x + 32, point.y + 10);
+  await page.touchscreen.tap(point.x + 32, point.y + 10);
+  const input = page.getByRole("textbox", { name: "Markdown", exact: true });
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await input.waitFor();
+  assert(await input.evaluate((element) => document.activeElement === element), "Double-tap should focus Markdown immediately");
+  await pointerFocus(input);
+  await title.tap();
+  await pointerFocus(title);
+  const editTitle = await title.boundingBox();
+  assert(Math.abs(readTitle.x - editTitle.x) < 1 && Math.abs(readTitle.y - editTitle.y) < 1 &&
+    Math.abs(readTitle.height - editTitle.height) < 1, "Read and Edit titles should occupy the same position and height");
+
+  const original = await input.inputValue();
+  for (const [current, expected] of [
+    ["- item", "- item\n- "], ["* item", "* item\n- "], ["- [ ] task", "- [ ] task\n- [ ] "],
+    ["- [x] task", "- [x] task\n- [ ] "], ["9. item", "9. item\n10. "], ["> quote", "> quote\n> "],
+    ["above\n- ", "above\n"], ["above\n- [ ] ", "above\n"], ["```md\n- example", "```md\n- example\n"],
+  ]) {
+    await input.fill(current);
+    await input.press("End");
+    await input.press("Enter");
+    assert.equal(await input.inputValue(), expected, `Smart Enter after ${JSON.stringify(current)}`);
+    assert.equal(await input.evaluate((element) => element.selectionStart), expected.length);
+  }
+  const continuedTask = "- [x] task\n- [ ] ";
+  await input.fill("- [x] task");
+  await input.press("End");
+  await Promise.all([waitForResponse(page, "PATCH", "/api/pages/page-todo"), input.press("Enter")]);
+  await saved(page);
+  assert.equal(await input.inputValue(), continuedTask, "Syncing should preserve the new task prefix and caret");
+  assert.equal(await input.evaluate((element) => element.selectionStart), continuedTask.length);
+  await input.fill(original);
+  await button(page.getByRole("group", { name: "Markdown formatting" }), "Done editing").tap();
+  await heading(page, "To Do").waitFor();
+  await saved(page);
+
+  const captureButton = button(dock, "Quick Capture");
+  await captureButton.tap();
+  const sheet = page.getByRole("dialog", { name: "Quick Capture" });
+  await sheet.waitFor();
+  await page.waitForFunction(() => Math.abs(document.querySelector(".dialog[open]").getBoundingClientRect().bottom - innerHeight) < 1);
+  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "20px");
+  await pointerFocus(sheet.getByRole("textbox", { name: "Title" }));
+  await sheet.getByRole("combobox", { name: "Save to" }).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
+  await sheet.getByRole("combobox", { name: "Save to" }).focus();
+  await pointerFocus(sheet.getByRole("combobox", { name: "Save to" }));
+  const sheetTop = (await sheet.boundingBox()).y;
+  const grabber = await sheet.locator(".sheet-grabber").boundingBox();
+  const x = Math.round(grabber.x + grabber.width / 2);
+  const y = Math.round(grabber.y + grabber.height / 2);
+  await touch("touchStart", [x, y]);
+  await touch("touchMove", [x, y + 120]);
+  assert(Math.abs((await sheet.boundingBox()).y - sheetTop - 120) < 3, "Sheet header should drag the sheet 1:1");
+  await touch("touchEnd");
+  assert.equal(await sheet.getAttribute("data-closing"), "true");
+  await sheet.waitFor({ state: "detached" });
+  await pointerFocus(captureButton);
+  await cdp.detach();
+
+  const options = button(page, "Page options");
+  await options.click();
+  await pointerFocus(options);
+  const menu = page.locator(".page-menu-items");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".page-menu-items")).opacity === "1");
+  await page.keyboard.press("Escape");
+  assert(await menu.evaluate((element) => element.inert && getComputedStyle(element).visibility === "visible"),
+    "The menu should stay painted during exit with its actions inert");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".page-menu-items")).visibility === "hidden");
+
+  await open.press("Enter");
+  await button(page.getByRole("dialog", { name: "Workspace navigation" }), "Search notes").press("Enter");
+  const searchSheet = page.getByRole("dialog", { name: "Search notes" });
+  const query = searchSheet.getByRole("combobox", { name: "Search notes" });
+  await query.fill("Pixel 7 PWA Checklist");
+  await searchSheet.getByRole("option", { name: /^Pixel 7 PWA Checklist/ }).waitFor();
+  await query.press("Enter");
+  await heading(page, "Pixel 7 PWA Checklist").waitFor();
+  await searchSheet.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await captureButton.tap();
+  await sheet.waitFor();
+  assert.equal(await sheet.evaluate((element) => element.getAnimations().length), 0);
+  await button(sheet, "Close").tap();
+  await sheet.waitFor({ state: "detached" });
+  await button(dock, "Edit note").tap();
+  await input.waitFor();
+  assert.deepEqual(await note(page).evaluate((element) => [getComputedStyle(element).opacity, element.getAnimations().length]), ["1", 0]);
+  await button(page, "Done editing").tap();
 }
 
 async function verifyCheckbox(page) {
@@ -667,9 +913,11 @@ async function verify(browser, reportFailure) {
   }
 
   await verifyFormatting(mobile);
+  await verifyMobileMotion(mobile);
   await mobile.context().close();
   await verifyCheckbox(page);
   console.log("PASS AC-3 reading widths, mobile formatting and checkbox persistence");
+  console.log("PASS mobile gestures, disclosure, sheets, dock, Markdown continuation and pointer focus");
   await verifyPreservedCard(page, { title: "Career & Study", label: "Database", card: "Study & Reading Tracker", id: "page-career-study" });
   await verifyPreservedCard(page, { title: "Creds", label: "Callout", card: "Use a password manager for actual secrets", id: "page-creds" });
   await verifySubpageAndSearch(page);

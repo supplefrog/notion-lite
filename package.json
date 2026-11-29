@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "node tests/e2e/verify.mjs",
-    "deploy:pages": "npm run build && npx wrangler pages deploy dist"
+    "deploy:pages": "node scripts/deploy-pages.mjs"
   },
   "dependencies": {
     "@notionhq/client": "^5.27.1",

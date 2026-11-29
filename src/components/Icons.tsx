@@ -1,18 +1,13 @@
 import { useId, type ReactNode } from "react";
 
 export function BrandMark({ size }: { size: number }) {
-  return <svg className="brand-mark" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-    <rect x=".5" y=".5" width="47" height="47" rx="9.5" fill="var(--bg-elevated)" stroke="var(--border-strong)" />
-    <g fill="none" stroke="var(--ink-primary)" strokeWidth="1.6">
-      <rect x="12" y="9" width="24" height="30" rx="2" />
-      <path d="M18 9v30" />
-    </g>
-    <path d="M22 19h10m-10 5h7" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" />
-  </svg>;
+  return <img className="brand-mark" width={size} height={size} src="/icons/icon.svg" alt="" />;
 }
 
 const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
+  edit: <path d="M13.5 6.5 17.5 10.5M5 19l4.5-1 9.9-9.9a1.8 1.8 0 0 0 0-2.6l-.9-.9a1.8 1.8 0 0 0-2.6 0L6 14.5 5 19z" />,
+  check: <path d="m5 12 4 4L19 6" />,
   search: <><circle cx="10.8" cy="10.8" r="5.8" /><path d="m15 15 4 4" /></>,
   chevron: <path d="m9 6 6 6-6 6" />,
   note: <><path d="M6 3.5h8l4 4V20H6zM14 3.5V8h4M9 12h6m-6 4h6" /></>,

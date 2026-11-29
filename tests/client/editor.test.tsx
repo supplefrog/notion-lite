@@ -9,7 +9,10 @@ import { makePage, timestamp } from "./fixtures";
 
 const noOp = () => {};
 const asyncNoOp = async () => {};
-const common = { conflict: false, onOpenPage: noOp, onLoadLatest: asyncNoOp, onKeepMine: asyncNoOp };
+const common = {
+  conflict: false, onOpenPage: noOp, onEnterEdit: noOp, onDone: noOp,
+  onLoadLatest: asyncNoOp, onKeepMine: asyncNoOp,
+};
 
 afterEach(() => {
   cleanup();

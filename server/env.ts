@@ -28,8 +28,8 @@ export function resolveRuntimeConfig(env: AppBindings = {}): RuntimeConfig {
   const token = env.NOTION_TOKEN?.trim();
   const mode = env.NOTION_MODE === "mock" || (allowLocalMock && !token) ? "mock" : "notion";
   const localMock = mode === "mock" && allowLocalMock;
-  const passphrase = env.APP_PASSPHRASE || (localMock ? "demo" : "");
-  const sessionSecret = env.SESSION_SECRET || (localMock ? LOCAL_SESSION_SECRET : "");
+  const passphrase = (env.APP_PASSPHRASE || (localMock ? "demo" : "")).replace(/[\r\n]+$/g, "");
+  const sessionSecret = (env.SESSION_SECRET || (localMock ? LOCAL_SESSION_SECRET : "")).replace(/[\r\n]+$/g, "");
   const configured = Boolean(passphrase.trim() && sessionSecret.trim() && (mode === "mock" || token));
 
   return {

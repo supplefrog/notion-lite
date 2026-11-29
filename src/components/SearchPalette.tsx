@@ -2,11 +2,11 @@ import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { SearchResult, TreeResponse } from "../../shared/types";
 import { api } from "../lib/api";
 import { Icon } from "./Icons";
-import { Modal } from "./Modal";
+import { Modal, type ModalPresence } from "./Modal";
 
 const limit = 20;
 
-export function SearchPalette({ tree, online, close, onOpen }: {
+export function SearchPalette({ tree, online, close, onOpen, ...presence }: ModalPresence & {
   tree: TreeResponse | null; online: boolean; close: () => void; onOpen: (id: string) => void;
 }) {
   const id = useId();
@@ -16,7 +16,7 @@ export function SearchPalette({ tree, online, close, onOpen }: {
   const [selected, setSelected] = useState(0);
 
   useEffect(() => {
-    if (!online) return;
+    if (!online || !presence.open) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void api.search(query, limit, controller.signal).then(({ results }) => {
@@ -29,7 +29,7 @@ export function SearchPalette({ tree, online, close, onOpen }: {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [online, query]);
+  }, [online, query, presence.open]);
 
   const items = useMemo(() => {
     const normalized = query.toLocaleLowerCase();
@@ -68,7 +68,7 @@ export function SearchPalette({ tree, online, close, onOpen }: {
     }
   }
 
-  return <Modal title="Search notes" close={close} className="search-dialog">
+  return <Modal title="Search notes" close={close} className="search-dialog" {...presence}>
     <div className="search-field">
       <Icon name="search" />
       <input type="search" data-initial-focus role="combobox" aria-expanded="true" aria-controls={id}

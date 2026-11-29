@@ -1,6 +1,82 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#FCFCFA"/>
-  <rect x="141" y="113" width="230" height="286" rx="15" fill="none" stroke="#131315" stroke-width="14"/>
-  <path d="M197 115v282" stroke="#131315" stroke-width="12"/>
-  <path d="M230 208h98m-98 48h70" fill="none" stroke="#2557A7" stroke-width="13" stroke-linecap="round"/>
+  <defs>
+    <path id="squircle" d="M160 1h192c111 0 159 48 159 159v192c0 111-48 159-159 159H160C49 511 1 463 1 352V160C1 49 49 1 160 1Z"/>
+    <clipPath id="tile-clip"><use href="#squircle"/></clipPath>
+    <radialGradient id="tile" cx="47%" cy="15%" r="87%">
+      <stop stop-color="#434584"/>
+      <stop offset=".57" stop-color="#26275B"/>
+      <stop offset="1" stop-color="#101236"/>
+    </radialGradient>
+    <radialGradient id="tile-bloom" cx="57%" cy="72%" r="48%">
+      <stop stop-color="#5C46F0" stop-opacity=".64"/>
+      <stop offset=".5" stop-color="#3A2DB7" stop-opacity=".43"/>
+      <stop offset="1" stop-color="#1A1A66" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile-edge" x1=".25" y1="0" x2=".75" y2="1">
+      <stop stop-color="#B2B7FF" stop-opacity=".42"/>
+      <stop offset=".5" stop-color="#A2AAFF" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#6772DD" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2=".66" y2="1">
+      <stop stop-color="#DFDCFF" stop-opacity=".55"/>
+      <stop offset=".55" stop-color="#7776EA" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#A59AFF" stop-opacity=".94"/>
+    </linearGradient>
+    <linearGradient id="back-edge" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#B2AEFA" stop-opacity=".28"/>
+      <stop offset=".6" stop-color="#AAA7FF" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#ECE9FF" stop-opacity=".85"/>
+    </linearGradient>
+    <path id="front" d="M133 88h154l78 78v193c0 18-11 29-29 29H133c-17 0-28-11-28-28V116c0-17 11-28 28-28Z"/>
+    <clipPath id="front-clip"><use href="#front"/></clipPath>
+    <linearGradient id="frost" x1=".13" y1="0" x2=".72" y2="1">
+      <stop stop-color="#DBD9FC" stop-opacity=".74"/>
+      <stop offset=".55" stop-color="#A7A6E5" stop-opacity=".37"/>
+      <stop offset="1" stop-color="#B1A6FF" stop-opacity=".82"/>
+    </linearGradient>
+    <radialGradient id="refraction" cx="78%" cy="91%" r="76%">
+      <stop stop-color="#9A89FF" stop-opacity=".88"/>
+      <stop offset=".43" stop-color="#7266FF" stop-opacity=".70"/>
+      <stop offset="1" stop-color="#7367EF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="front-edge" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#F9F5FF" stop-opacity=".94"/>
+      <stop offset=".53" stop-color="#A7B2FF" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#E5DFFF" stop-opacity=".84"/>
+    </linearGradient>
+    <linearGradient id="curl" x1=".3" y1=".77" x2=".87" y2="0">
+      <stop stop-color="#F5EEFF" stop-opacity=".92"/>
+      <stop offset=".62" stop-color="#B8B4F6" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#A7A2E8" stop-opacity=".45"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1=".11" y1="0" x2=".76" y2="1">
+      <stop stop-color="#F0EFFF" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#DDD8FF" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soften"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="depth" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#09092D" flood-opacity=".48"/>
+    </filter>
+    <filter id="curl-depth" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#25206B" flood-opacity=".38"/>
+    </filter>
+  </defs>
+  <g id="tile-surface" clip-path="url(#tile-clip)">
+    <path fill="url(#tile)" d="M0 0h512v512H0z"/>
+    <path fill="url(#tile-bloom)" d="M0 0h512v512H0z"/>
+  </g>
+  <use id="tile-rim" href="#squircle" fill="none" stroke="url(#tile-edge)" stroke-width="2"/>
+  <g id="sheets">
+    <rect x="154" y="138" width="253" height="291" rx="28" transform="rotate(12 280 282)"
+      fill="url(#back)" stroke="url(#back-edge)" stroke-width="2.4" filter="url(#depth)"/>
+    <use href="#front" fill="url(#frost)" filter="url(#depth)"/>
+    <g clip-path="url(#front-clip)">
+      <use href="#front" fill="url(#refraction)"/>
+      <path d="M124 341c10-83 23-142 41-195 10-32 32-33 54-33 30 0 57 5 89 20-46-4-74-5-101 9-37 19-46 113-72 206Z"
+        fill="url(#sheen)" filter="url(#soften)"/>
+    </g>
+    <path d="M287 88v48c0 18 11 29 29 29h49Z" fill="url(#curl)" filter="url(#curl-depth)"/>
+    <path d="M287 90v46c0 18 11 29 29 29h47" fill="none" stroke="#F2EFFF" stroke-opacity=".78" stroke-width="2"/>
+    <use href="#front" fill="none" stroke="url(#front-edge)" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
 </svg>

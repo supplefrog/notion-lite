@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
 import type { CreatePageRequest, TreeResponse } from "../../shared/types";
-import { Modal } from "./Modal";
+import { Modal, type ModalPresence } from "./Modal";
 
-export function QuickCaptureModal({ tree, close, onCreate }: {
+export function QuickCaptureModal({ tree, close, onCreate, ...presence }: ModalPresence & {
   tree: TreeResponse; close: () => void; onCreate: (input: CreatePageRequest) => void;
 }) {
   const id = useId();
@@ -21,7 +21,7 @@ export function QuickCaptureModal({ tree, close, onCreate }: {
     }
   }
 
-  return <Modal title="Quick Capture" close={close}>
+  return <Modal title="Quick Capture" close={close} {...presence}>
     <form className="capture-form" onSubmit={submit}>
       <label htmlFor={id + "-title"}>Title</label>
       <input id={id + "-title"} data-initial-focus placeholder="Untitled" value={title} onChange={(event) => setTitle(event.target.value)} />

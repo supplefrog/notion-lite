@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Icon } from "./Icons";
 
 const tools = [
@@ -55,41 +55,59 @@ export function applyMarkdownFormat(value: string, start: number, end: number, a
   };
 }
 
-export function FormattingBar({ onFormat }: { onFormat: (action: FormatAction) => void }) {
-  const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const noteScroll = bar.current?.closest<HTMLElement>(".note-scroll");
-    let frame = 0;
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const offset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
-        noteScroll?.style.setProperty("--keyboard-offset", `${offset}px`);
-        if (bar.current) bar.current.dataset.keyboard = String(offset > 0);
-      });
-    };
-    measure();
-    viewport.addEventListener("resize", measure);
-    viewport.addEventListener("scroll", measure);
-    return () => {
-      viewport.removeEventListener("resize", measure);
-      viewport.removeEventListener("scroll", measure);
-      cancelAnimationFrame(frame);
-      noteScroll?.style.removeProperty("--keyboard-offset");
-    };
+export function continueMarkdownLine(value: string, start: number, end: number) {
+  const lineStart = start ? value.lastIndexOf("\n", start - 1) + 1 : 0;
+  const nextBreak = value.indexOf("\n", start);
+  const lineEnd = nextBreak === -1 ? value.length : nextBreak;
+  if (end > lineEnd) return;
+  const before = value.slice(0, lineStart);
+  if ((before.match(/^[ \t]*```/gm)?.length ?? 0) % 2) return;
+
+  const line = value.slice(lineStart, lineEnd);
+  const match = /^([ \t]*)([-*][ \t]+\[[ xX]\]|[-*]|\d+\.|>)(?:[ \t]+|$)/.exec(line);
+  if (!match || match[0].length > start - lineStart) return;
+  const [, indent, marker] = match;
+  if (!line.slice(match[0].length).trim()) return { start: lineStart, end: lineEnd, text: "" };
+  const next = marker.includes("[") ? "- [ ]" : /^\d/.test(marker) ? `${Number.parseInt(marker, 10) + 1}.`
+    : marker === ">" ? marker : "-";
+  return { start, end, text: `\n${indent}${next} ` };
+}
+
+export function FormattingBar({ active, onFormat, onDone }: {
+  active: boolean; onFormat: (action: FormatAction) => void; onDone: () => void;
+}) {
+  const toolsScroll = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  function measure() {
+    const element = toolsScroll.current;
+    if (!element) return;
+    const start = element.scrollLeft > 1;
+    const end = element.scrollWidth - element.clientWidth - element.scrollLeft > 1;
+    setEdges((previous) => previous.start === start && previous.end === end ? previous : { start, end });
+  }
+
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    if (toolsScroll.current) observer.observe(toolsScroll.current);
+    return () => observer.disconnect();
   }, []);
 
   function preserveSelection(event: PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
   }
 
-  return <div className="formatting-bar" ref={bar} role="group" aria-label="Markdown formatting">
-    {tools.map((tool) => <button type="button" key={tool.name} className="icon-button"
-      aria-label={tool.label} title={tool.label} onPointerDown={preserveSelection}
-      onMouseDown={(event) => event.preventDefault()} onClick={() => onFormat(tool.name)}>
-      {"icon" in tool ? <Icon name={tool.icon} /> : tool.text}
-    </button>)}
+  return <div className="formatting-bar" role="group" aria-label="Markdown formatting" data-active={active} inert={!active} aria-hidden={!active || undefined}>
+    <div className="formatting-tools" ref={toolsScroll} data-fade-start={edges.start} data-fade-end={edges.end} onScroll={measure}>
+      {tools.map((tool) => <button type="button" key={tool.name} className="icon-button"
+        aria-label={tool.label} title={tool.label} onPointerDown={preserveSelection}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => onFormat(tool.name)}>
+        {"icon" in tool ? <Icon name={tool.icon} /> : tool.text}
+      </button>)}
+    </div>
+    <button className="button format-done" type="button" aria-label="Done editing" onClick={onDone}>
+      <Icon name="check" />Done
+    </button>
   </div>;
 }

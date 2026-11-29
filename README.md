@@ -67,6 +67,8 @@ npm install
    *(Optional)* Set `NOTION_INBOX_PAGE_ID` if you have multiple Inbox pages or want Quick Capture pinned to a specific folder ID.
 3. Re-run `npm run deploy:pages` once if deploying for the first time so the production bindings attach cleanly.
 
+`npm run deploy:pages` deploys the `main` branch and automatically prunes older Cloudflare Pages deployment snapshots once the new production deployment is confirmed. Always open and install Notion Lite from the [canonical production URL](https://notion-lite.pages.dev).
+
 **Option B — Cloudflare Dashboard (GitHub):**
 
 1. Connect this repository in **Workers & Pages → Create → Pages → Connect to Git**.
@@ -83,7 +85,7 @@ npm install
 
 ### 4. Install on Google Pixel 7 (Android Chrome)
 
-1. Open your deployed `https://<your-site>.pages.dev` URL in **Chrome on Android**.
+1. Open [https://notion-lite.pages.dev](https://notion-lite.pages.dev) in **Chrome on Android**.
 2. Unlock with your `APP_PASSPHRASE`.
 3. Tap Chrome's **`⋮` menu → Install app** (or the install prompt).
 4. Launch **Notion Lite** from your Pixel home screen—it opens borderless (`display: "standalone"`) in its own Android task card.
