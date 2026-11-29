@@ -50,7 +50,7 @@ export function TopBar({ toggleRef, mobile, sidebarOpen, onSidebar, breadcrumb, 
     <button className="icon-button sidebar-toggle" type="button" ref={toggleRef}
       aria-label={sidebarOpen ? (mobile ? "Close navigation" : "Hide sidebar") : (mobile ? "Open navigation" : "Show sidebar")}
       aria-expanded={sidebarOpen} aria-controls="workspace-navigation" onClick={onSidebar}>
-      <MenuIcon open={mobile && sidebarOpen} />
+      <MenuIcon open={sidebarOpen} />
     </button>
     <div className="breadcrumb" title={breadcrumb}>{breadcrumb}</div>
     <SyncIndicator label={syncLabel} onRetry={onRetry} />

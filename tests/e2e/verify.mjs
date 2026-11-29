@@ -166,13 +166,13 @@ async function verifyAuth(page, allowNetworkError) {
 }
 
 async function verifyTheme(page, colorScheme) {
-  const color = colorScheme === "light" ? "#F6F7FB" : "#090A0E";
+  const color = colorScheme === "light" ? "#F7F7F8" : "#0B0B0D";
   await page.waitForFunction(({ colorScheme, color }) => document.documentElement.dataset.theme === colorScheme &&
     document.querySelector('meta[name="theme-color"]')?.content === color, { colorScheme, color });
 }
 
 async function verifyContrast(page, surface) {
-  const { failures, minimum } = await page.evaluate((surface) => {
+  const { failures, minimum } = await page.evaluate(async (surface) => {
     const root = getComputedStyle(document.documentElement);
     const dark = document.documentElement.dataset.theme === "dark";
     const token = (name) => root.getPropertyValue(name).trim();
@@ -186,7 +186,8 @@ async function verifyContrast(page, surface) {
     };
     const over = (foreground, background) =>
       foreground.slice(0, 3).map((channel, i) => foreground[3] * channel + (1 - foreground[3]) * background[i]).concat(1);
-    const stops = (paint) => paint.match(/#[\da-f]{6}|rgba?\([^)]+\)/gi).map(parse);
+    // The CSS minifier may shorten tokens to 3/4/8-digit hex or a colour keyword.
+    const stops = (paint) => (paint.match(/#[\da-f]{3,8}\b|rgba?\([^)]+\)/gi) ?? [paint.trim()]).map(parse);
     const luminance = (value) => value.slice(0, 3).map((channel, i) => {
       const srgb = channel / 255;
       return (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
@@ -203,24 +204,35 @@ async function verifyContrast(page, surface) {
     }
     const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
     const actual = (selector, colors, pseudo) => check(selector, parse(style(selector, pseudo).color), colors);
-    const paint = (selector) => stops(style(selector).backgroundImage);
+    const paint = (selector) => {
+      const { backgroundImage, backgroundColor } = style(selector);
+      return backgroundImage && backgroundImage !== "none" ? stops(backgroundImage) : [parse(backgroundColor)];
+    };
     const layer = (colors, background) => colors.flatMap((color) => background.map((bg) => over(color, bg)));
     const canvas = parse(token("--bg-canvas"));
     const elevated = parse(token("--bg-elevated"));
     const hover = parse(token("--bg-hover"));
     const subtle = parse(token("--bg-subtle"));
-    // Blur, saturation and the brightness step keep black and white at the
-    // channel bounds. Test them even when a scrim would soften the backdrop.
+    // Read the etched grain's real alpha from the shipped SVG (inlined as a data URI or emitted as an asset).
+    const grainSource = token("--glass-grain");
+    const matrix = (svg) => svg.match(/type=["']matrix["'][^>]*values=["']([^"']+)["']/)?.[1];
+    let grainSvg = decodeURIComponent(grainSource);
+    if (!matrix(grainSvg)) grainSvg = await (await fetch(grainSource.match(/url\(\s*["']?([^"')]+)/)[1])).text();
+    // The final colour-matrix entry is the constant alpha of every grain speck.
+    const grainAlpha = Number(matrix(grainSvg)?.trim().split(/\s+/).at(-1));
+    if (!(grainAlpha > 0 && grainAlpha < .2)) throw new Error(`Unexpected glass grain alpha ${grainAlpha}`);
+    // A 20px blur and 110% saturation keep black and white at the channel bounds,
+    // so test frosted text over the worst backdrop even where a scrim would soften it.
+    // The grain speckles span black to white; the worst speck matches the backdrop.
     const worstBackdrop = parse(dark ? "#FFFFFF" : "#000000");
-    const chamfer = layer(stops(token("--glass-chamfer")), [worstBackdrop]);
-    const grain = [...worstBackdrop.slice(0, 3), .04];
-    const frosted = (face) => layer([grain], layer(stops(token(face)), chamfer));
-    const glass = frosted("--drawer-surface");
-    const chrome = frosted("--glass-face");
-    const sheet = chrome;
+    const grain = [...worstBackdrop.slice(0, 3), grainAlpha];
+    const glass = layer([grain], layer([parse(token("--glass-face"))], [worstBackdrop]));
+    const chrome = glass;
+    const sheet = glass;
+    const topbar = glass;
     const cards = stops(token("--card-face"));
-    const topbar = frosted("--topbar-surface");
-    const selection = stops(token("--nav-selection"));
+    const selection = layer(stops(token("--nav-selection")), glass);
+    const thumb = [parse(token("--thumb-face"))];
     const well = (selector, backgrounds) => layer([parse(style(selector).backgroundColor)], backgrounds);
     const dialog = ".dialog[open]";
 
@@ -295,7 +307,7 @@ async function verifyContrast(page, surface) {
       actual(".search-results li[aria-selected='false'] small", [...sheet, hover]);
     } else if (surface === "desktop") {
       actual(".sidebar-search kbd", [...well(".sidebar-search button", glass), subtle]);
-      actual(".mode-track > span:nth-child(2)", selection);
+      actual(".mode-track > span:nth-child(2)", thumb);
       actual(".mode-track > span:nth-child(3)", [...well(".mode-track", [...topbar, canvas]), subtle]);
       actual(".page-menu-items button", [...chrome, hover]);
       actual(".page-menu-items .danger", [...chrome, hover]);
@@ -380,8 +392,8 @@ async function verifyPwa(page) {
   assert.equal(await page.locator('link[rel="manifest"]').getAttribute("href"), "/manifest.webmanifest");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/");
-  assert.equal(manifest.theme_color, "#F6F7FB");
-  assert.equal(manifest.background_color, "#F6F7FB");
+  assert.equal(manifest.theme_color, "#F7F7F8");
+  assert.equal(manifest.background_color, "#F7F7F8");
   assert(manifest.icons.some(({ type }) => type === "image/svg+xml"), "Missing SVG icon");
   assert(manifest.icons.some(({ sizes, type }) => sizes === "192x192" && type === "image/png"), "Missing 192px PNG icon");
   assert(manifest.icons.some(({ sizes, type, purpose }) => sizes === "512x512" && type === "image/png" && purpose === "any"), "Missing standard 512px PNG icon");
@@ -545,6 +557,165 @@ async function verifyModalityAndTheme(page) {
   await theme("System").waitFor();
   await page.emulateMedia({ colorScheme: "dark" });
   await verifyTheme(page, "dark");
+}
+
+async function expandAll(page) {
+  const expanded = [];
+  for (;;) {
+    // Parents precede their descendants, so the first collapsed control is always reachable.
+    const collapsed = navigation(page).locator('button.disclosure[aria-expanded="false"]');
+    if (!(await collapsed.count())) return expanded;
+    const control = collapsed.first();
+    expanded.push((await control.getAttribute("aria-label")).replace(/^Expand /, ""));
+    await control.click();
+  }
+}
+
+async function collapseAll(page, titles) {
+  for (const title of titles.toReversed()) await button(navigation(page), `Collapse ${title}`).click();
+}
+
+const corners = (locator) => locator.evaluate((element) => {
+  const style = getComputedStyle(element);
+  return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius];
+});
+
+async function expectRadius(label, locator, expected = ["10px", "10px", "10px", "10px"]) {
+  assert.deepEqual(await corners(locator), expected, `${label} should use the shared 10px radius`);
+}
+
+async function verifyRadii(page) {
+  await openNote(page, "Tools");
+  for (const [label, selector] of [
+    ["Top bar buttons", ".topbar .icon-button"], ["Sidebar search", ".sidebar-search button"],
+    ["Active tree row", ".tree-row[data-current='true']"], ["Tree rows", ".tree-row:not([data-current='true'])"],
+    ["Tree links", ".tree-link"], ["Read/Edit switch", ".mode-track"], ["Theme switch", ".theme-track"],
+    ["Footer buttons", ".sidebar-footer .icon-button"], ["Code blocks", ".prose pre"],
+  ]) await expectRadius(label, page.locator(selector).first());
+  await openNote(page, "Protocols");
+  await expectRadius("Preserved cards", note(page).locator(".preserved-card").first());
+  await button(page, "Page options").click();
+  await expectRadius("Page menu", page.locator(".page-menu-items"));
+  await expectRadius("Page menu items", page.locator(".page-menu-items button").first());
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search notes" });
+  await search.waitFor();
+  await expectRadius("Dialogs", search);
+  await expectRadius("Inputs", search.getByRole("combobox", { name: "Search notes" }));
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "detached" });
+}
+
+async function verifyMenuIcon(page) {
+  const icon = page.locator(".topbar .menu-icon");
+  const transitions = () => icon.evaluate((element) => element.getAnimations({ subtree: true })
+    .filter((animation) => animation.transitionProperty === "transform").length);
+  const settle = () => icon.evaluate((element) =>
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)).then(() => true));
+  const offCentre = () => icon.evaluate((element) => {
+    const frame = element.getBoundingClientRect();
+    const [top, , bottom] = [...element.querySelectorAll("path")].map((path) => path.getBoundingClientRect());
+    return Math.max(...[top, bottom].flatMap((box) => [
+      Math.abs(box.x + box.width / 2 - frame.x - frame.width / 2), Math.abs(box.y + box.height / 2 - frame.y - frame.height / 2),
+    ]));
+  });
+  assert.equal(await icon.getAttribute("data-open"), "true", "The desktop toggle shows an X while the sidebar is open");
+  await settle();
+  assert(await offCentre() < .5, "Both X bars must cross at the icon centre");
+  for (const [name, open] of [["Hide sidebar", "false"], ["Show sidebar", "true"]]) {
+    await button(page, name).click();
+    assert.equal(await icon.getAttribute("data-open"), open);
+    assert(await transitions() >= 2, `${name} should morph the menu icon with a transform transition`);
+    await settle();
+  }
+  assert(await offCentre() < .5);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [name, open] of [["Hide sidebar", "false"], ["Show sidebar", "true"]]) {
+    await button(page, name).click();
+    assert.equal(await icon.getAttribute("data-open"), open);
+    assert.equal(await icon.evaluate((element) => element.getAnimations({ subtree: true }).length), 0,
+      "Reduced motion must switch the menu icon without animation");
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
+async function verifyDesktopScroll(page) {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await openNote(page, essayTitle);
+  const expanded = await expandAll(page);
+  const geometry = await page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const tree = document.querySelector(".sidebar-scroll");
+    return {
+      viewport: innerHeight, sidebar: box(".sidebar").height, main: box(".workspace-main").height,
+      footer: box(".sidebar-footer").bottom, overflow: tree.scrollHeight - tree.clientHeight,
+      document: document.documentElement.scrollHeight,
+    };
+  });
+  assert(Math.abs(geometry.sidebar - geometry.viewport) < .5, `Sidebar must fit the viewport: ${JSON.stringify(geometry)}`);
+  assert(Math.abs(geometry.main - geometry.viewport) < .5, `Workspace must fit the viewport: ${JSON.stringify(geometry)}`);
+  assert(geometry.footer <= geometry.viewport + .5, "The sidebar footer must stay on screen");
+  assert(geometry.overflow > 0, "The fully expanded tree should overflow its scroller");
+  assert(geometry.document <= geometry.viewport, "The document itself must not scroll");
+  for (const selector of [".sidebar-scroll", ".note-scroll"]) {
+    const box = await page.locator(selector).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 480);
+    await page.waitForFunction((selector) => document.querySelector(selector).scrollTop > 0, selector);
+  }
+  await page.evaluate(() => { document.querySelector(".sidebar-scroll").scrollTop = 0; });
+  await collapseAll(page, expanded);
+  await page.setViewportSize(desktop.viewport);
+}
+
+async function verifyMobileScroll(page) {
+  const cdp = await page.context().newCDPSession(page);
+  // A finger that drags and then rests before lifting scrolls without a fling, so the next tap is never swallowed.
+  const drag = async (x, from, to) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from, id: 1 }] });
+    for (let step = 1; step <= 20; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from + (to - from) * step / 20, id: 1 }] });
+      await delay(16);
+    }
+    for (let rest = 0; rest < 4; rest++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + rest % 2, y: to, id: 1 }] });
+      await delay(40);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  // Chrome swallows a tap that lands during fling momentum, so wait for the scroller to come to rest.
+  const settle = (selector) => page.waitForFunction((selector) => new Promise((done) => {
+    const element = document.querySelector(selector);
+    const start = element.scrollTop;
+    setTimeout(() => done(element.scrollTop > 0 && element.scrollTop === start), 250);
+  }), selector);
+  await openNote(page, "To Do");
+  await openNote(page, essayTitle);
+  assert.equal(await page.locator(".note-scroll").evaluate((element) => element.scrollTop), 0);
+  await drag(206, 700, 300);
+  await settle(".note-scroll");
+  await expectRadius("Thumb dock", page.locator(".thumb-dock"));
+  await expectRadius("Thumb dock buttons", page.locator(".thumb-dock .icon-button").first());
+
+  await button(page, "Open navigation").tap();
+  await closeNavigation(page).waitFor();
+  await page.waitForFunction(() => Math.abs(document.querySelector(".sidebar").getBoundingClientRect().x) < .1);
+  const expanded = await expandAll(page);
+  await expectRadius("Mobile drawer", page.locator(".sidebar"), ["0px", "10px", "10px", "0px"]);
+  const geometry = await page.evaluate(() => {
+    const tree = document.querySelector(".sidebar-scroll");
+    tree.scrollTop = 0;
+    return { viewport: innerHeight, drawer: document.querySelector(".sidebar").getBoundingClientRect().height, overflow: tree.scrollHeight - tree.clientHeight };
+  });
+  assert(Math.abs(geometry.drawer - geometry.viewport) < .5 && geometry.overflow > 0, `Drawer tree must scroll inside the viewport: ${JSON.stringify(geometry)}`);
+  await drag(150, 760, 260);
+  await settle(".sidebar-scroll");
+  await page.evaluate(() => { document.querySelector(".sidebar-scroll").scrollTop = 0; });
+  await collapseAll(page, expanded);
+  await closeNavigation(page).tap();
+  await button(page, "Open navigation").waitFor();
+  await cdp.detach();
 }
 
 async function capture(page, name) {
@@ -762,7 +933,8 @@ async function verifyMobileMotion(page) {
   const sheet = page.getByRole("dialog", { name: "Quick Capture" });
   await sheet.waitFor();
   await page.waitForFunction(() => Math.abs(document.querySelector(".dialog[open]").getBoundingClientRect().bottom - innerHeight) < 1);
-  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "26px");
+  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "10px");
+  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderBottomLeftRadius), "0px");
   await pointerFocus(sheet.getByRole("textbox", { name: "Title" }));
   await sheet.getByRole("combobox", { name: "Save to" }).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
   await sheet.getByRole("combobox", { name: "Save to" }).focus();
@@ -1237,6 +1409,10 @@ async function verify(browser, reportFailure) {
   });
   assert.deepEqual(reflections, { top: 0, texts: ["Reflections", "A quieter review"], visible: 4, firstImageFullyVisible: true });
   await capture(page, "desktop-light");
+  await verifyRadii(page);
+  await verifyMenuIcon(page);
+  await verifyDesktopScroll(page);
+  console.log("PASS desktop scroll containment, unified 10px radius and menu icon morph");
   await verifyModalityAndTheme(page);
   await openNote(page, "Career & Study");
   await capture(page, "desktop-dark");
@@ -1257,6 +1433,8 @@ async function verify(browser, reportFailure) {
   await closeNavigation(mobile).tap();
   await verifyReading(mobile);
   await verifyDrawer(mobile);
+  await verifyMobileScroll(mobile);
+  console.log("PASS mobile touch scroll in the note and the expanded drawer");
   console.log("PASS AC-2 desktop/mobile tree, mobile drawer focus and scroll, AC-5 image recovery");
   await openNote(mobile, "To Do");
   await capture(mobile, "pixel7-note-light");

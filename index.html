@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content="#F6F7FB" />
+    <meta name="theme-color" content="#F7F7F8" />
     <style>
-      :root { background: #F6F7FB; color-scheme: light; }
-      :root[data-theme="dark"] { background: #090A0E; color-scheme: dark; }
+      :root { background: #F7F7F8; color-scheme: light; }
+      :root[data-theme="dark"] { background: #0B0B0D; color-scheme: dark; }
     </style>
     <script>
       (() => {
@@ -22,7 +22,7 @@
           : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = theme;
         document.querySelector('meta[name="theme-color"]').content =
-          theme === "dark" ? "#090A0E" : "#F6F7FB";
+          theme === "dark" ? "#0B0B0D" : "#F7F7F8";
       })();
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
