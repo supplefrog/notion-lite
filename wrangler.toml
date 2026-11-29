@@ -1,0 +1,4 @@
+name = "notion-lite"
+compatibility_date = "2026-03-11"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"

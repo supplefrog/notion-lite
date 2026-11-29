@@ -1,0 +1,15 @@
+# Copy to .dev.vars for local development and fill in the required values.
+# Notion internal integration token. Required in notion mode.
+NOTION_TOKEN=""
+
+# Passphrase used to unlock Notion Lite.
+APP_PASSPHRASE=""
+
+# Random secret of at least 32 bytes for signing session cookies.
+SESSION_SECRET=""
+
+# Optional. Default: notion. Use mock for local demo data.
+# NOTION_MODE="mock"
+
+# Optional. Defaults to the auto-discovered Inbox.
+# NOTION_INBOX_PAGE_ID=""
