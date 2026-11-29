@@ -826,30 +826,30 @@ export interface WorkspaceStore {
   - **No arrow on every card or row.** Use disclosure chevrons exclusively for collapsible tree branches, and directional icons only for real navigation/return actions.
   - **No scattered slogans or redundant captions.** Do not add marketing taglines on the Lock Screen or repetitive helper subtitles under obvious controls.
   - **No duplicate actions in one context.** Each toolbar control has one clear, truthful job.
-- **Palette Calibration:** **Twilight Facet** pairs a deep charcoal-black canvas and cool-alabaster ink with crystal-indigo accents. The mobile drawer uses smoked glass with 28px blur and a lighter scrim so the recessed note is subtly visible. The Thumb Dock and sheets use neutral smoked glass. The active sidebar row has an indigo gradient, a glowing #8A90FF left rail, and white text and line icons. **Twilight Mist** brings the same controls to a cool alabaster canvas, mist sidebar, and white sheets. Normal text must meet WCAG AA contrast (`>= 4.5:1`).
+- **Palette Calibration:** The side pane should look like thick frosted glass, and the UI should have a physical feel. **Twilight Facet** pairs a deep charcoal-black canvas and cool-alabaster ink with crystal-indigo accents. **Twilight Mist** uses an alabaster canvas, ice-white rims, and cool shadows. The sidebar uses a diagonal sheen, fine grain, a beveled right edge, and a cast shadow. On mobile the lighter scrim lets the underlying prose and accents show through the glass. The active row is a raised indigo lens with a glowing #8A90FF rail and white ink in dark mode. Search, inputs, and switch tracks sit in recessed channels. Sheets, the dock, and primary controls use raised edges and directional highlights. Control labels must meet WCAG AA contrast (`>= 4.5:1`) in both themes.
 
-### 8.2 Complete Design Token Table (`src/styles/tokens.css`)
+### 8.2 Design Tokens (`src/styles/tokens.css`)
 
 | Token | Light Mode (`data-theme="light"`) | Dark Mode (`data-theme="dark"`) | Role |
 | --- | --- | --- | --- |
 | `--bg-canvas` | `#F6F7FB` | `#090A0E` | Primary reading/writing surface |
-| `--bg-sidebar` | `#ECEFF7` | `#13151B` | Desktop sidebar |
-| `--bg-elevated` | `#FFFFFF` | `#13151B` | Modals, Search Palette, Preserved Block Cards |
-| `--bg-subtle` | `#EAEDF6` | `#181B23` | Code blocks and image loading surfaces |
+| `--bg-sidebar` | `#ECEFF7` | `#13151B` | Sidebar fallback |
+| `--bg-elevated` | `#FFFFFF` | `#13151B` | Overlay fallback and solid surfaces |
+| `--bg-subtle` | `#EAEDF6` | `#181B23` | Inline code and image loading surfaces |
 | `--bg-hover` | `#E5E9F4` | `#23262E` | Hover highlight (hover-capable pointers only) |
 | `--bg-backdrop` | `rgba(20, 23, 34, 0.34)` | `rgba(5, 6, 10, 0.48)` | Modal scrim |
-| `--drawer-surface` | `rgba(236, 239, 247, 0.92)` | `linear-gradient(165deg, rgba(30, 33, 44, 0.78), rgba(18, 20, 27, 0.72))` | Frosted mobile sidebar |
-| `--drawer-scrim` | Same as modal scrim | `rgba(5, 6, 10, 0.36)` | Recessed canvas scrim |
-| `--dock-surface` | `rgba(255, 255, 255, 0.86)` | `rgba(19, 21, 27, 0.86)` | Floating Thumb Dock |
+| `--drawer-optics` | `blur(36px) saturate(185%) brightness(1.04)` | `blur(40px) saturate(195%) brightness(1.08)` | Frosted sidebar in both layouts |
+| `--drawer-scrim` | `rgba(58, 66, 94, 0.16)` | `rgba(5, 6, 10, 0.28)` | Recessed canvas scrim |
+| `--glass-face` | Translucent ice-white gradient | Translucent smoked-indigo gradient | Dock, sheets and menus |
 | `--ink-primary` | `#141722` | `#EEF0F8` | Titles, body prose, primary icons |
-| `--ink-secondary` | `#4E5870` | `#AAB1BE` | Breadcrumbs, secondary controls, quotes |
-| `--ink-muted` | `#66718B` | `#858C9B` | Decorative strokes |
+| `--ink-secondary` | `#3F4860` | `#BFC7D7` | Breadcrumbs, secondary controls, quotes |
+| `--ink-muted` | `#545E76` | `#858C9B` | Decorative strokes |
 | `--border-subtle` | `#DCE1EC` | `rgba(255, 255, 255, 0.09)` | Hairline dividers, card edges |
-| `--border-strong` | `#BEC7DA` | `#444955` | Input borders, segmented toggles |
+| `--well-edge` | `#8D9ABD` | `#6F7894` | Recessed inputs and segmented controls |
 | `--accent` | `#545AEF` | `#8A90FF` | Selection rail and focus rings |
-| `--action-fill` | `#545AEF` | `#5C62F2` | Filled actions and checked boxes |
-| `--accent-text` | `#464CCD` | `#A3A8FF` | Text links |
-| `--chip-ink` | `#464CCD` | `#B6BBFF` | Inbox shortcut label |
+| `--action-fill` | `#4B40AF` | `#4D3EBA` | Underlay for raised primary actions |
+| `--accent-text` | `#383CA1` | `#BDC0FF` | Text links |
+| `--chip-ink` | `#383CA1` | `#B6BBFF` | Inbox shortcut label |
 | `--accent-soft` | `rgba(84, 90, 239, 0.12)` | `rgba(138, 144, 255, 0.18)` | Selection wash |
 | `--accent-ink` | `#FFFFFF` | `#FFFFFF` | Text on solid primary buttons |
 | `--status-ok` | `#23744B` | `#5CC98D` | Synced indicator |
@@ -868,16 +868,16 @@ export interface WorkspaceStore {
 
 - **Viewport Foundation:** Root `.app-shell` uses `height: 100dvh` (`height: 100vh` fallback), `overflow: hidden`, with scroll confined cleanly to `.sidebar-scroll` and `.note-scroll` (`overscroll-behavior: contain` so Android pull-to-refresh does not accidentally reload while scrolling notes).
 - **Mobile (`< 900px`, primary target `412×915`):**
-  - **Top Bar (`52px` + `env(safe-area-inset-top)`):** Frosted background with `blur(12px)`, a drawer button, spacious breadcrumb, a subtle pulse while syncing, and page options. The hairline and shadow appear once the note scrolls.
+  - **Top Bar (`52px` + `env(safe-area-inset-top)`):** The glass layer and lit lower edge appear once the note scrolls beneath it. The drawer button, breadcrumb, sync indicator and page options remain visible.
   - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Swipe right from `clientX >= 24px` on the Read canvas and swipe left on the drawer or backdrop to close. Vertical scrolling and horizontally scrollable code blocks keep their native gestures. `--drawer-progress` drives the drawer, scrim, and canvas push together at 1:1. Velocity-aware settling supports quick flicks, in-flight reversal, and cancellation on multi-touch or `pointercancel`. Backdrop tap and `Escape` also close the drawer. Drawer and mode changes preserve note scroll. Switching notes resets it.
   - **Floating Thumb Dock:** Search notes, Edit note, and accented Quick Capture in the bottom thumb zone in Read mode. The dock hides on downward scroll through a long note and returns on upward scroll or near either end.
   - **Virtual-Keyboard Formatting Bar (`FormattingBar.tsx`):** The dock hands off to a formatting bar pinned above the Android Chrome keyboard using `window.visualViewport`. The horizontal tools use `44×44` targets and edge fades while more actions are outside the viewport. Format actions preserve the textarea selection and focus. The accented Done button finishes editing from the bar.
 - **Desktop (`>= 900px`):**
   - Persistent slim left sidebar (`268px`, collapsible via `Ctrl/Cmd+\` or top-bar sidebar button) + fluid main reading/writing canvas (`max-width: 720px` centered).
   - Sliding Read/Edit pill with a compact formatting strip at the bottom of the editing canvas.
-- **Sidebar:** Each row reserves the same leading disclosure slot, and each level indents by `16px`. Folders animate between `0fr` and `1fr`, make collapsed descendants inert immediately, and mark the active row with a slim accent. Keep the Notion Lite drawer brand/header compact and restrained (1rem semibold alongside the small icon). Put the visual hierarchy on the note title, comfortable reading/writing prose, scannable page tree, and dark-glass Search notes pill. Preserve Notion emoji. Use duotone icons for Inbox, private/public sections, open and closed folders, and leaf notes. The footer pill cycles through System, Dark, and Light.
+- **Sidebar:** Each row reserves the same leading disclosure slot, and each level indents by `16px`. Folders animate between `0fr` and `1fr` and make collapsed descendants inert immediately. Keep the Twilight Notes brand compact at 1rem semibold alongside the small icon. Preserve Notion emoji and the duotone section, folder, and note icons. The recessed footer control cycles through System, Dark, and Light.
 - **Editor:** Borderless title and Markdown fields share the reading canvas, measure, and padding. Double-tap prose to edit and focus Markdown immediately. Links, controls, images, preserved cards, and code blocks keep their usual behavior. Smart Enter continues bullets, tasks, numbered lists, and quotes, and clears an empty bullet or task prefix.
-- **Overlays:** Page options animate in and out. Quick Capture, Search, Page Actions, Rename, Archive, and Sign out use bottom sheets with `20px` upper corners and a draggable header on mobile. Desktop dialogs stay centered.
+- **Overlays:** Page options animate in and out. Quick Capture, Search, Page Actions, Rename, Archive, and Sign out use bottom sheets with `26px` beveled upper corners and a draggable grabber on mobile. Desktop dialogs stay centered.
 - **Brand mark:** The lock screen and sidebar use the same Twilight Facet icon as the PWA launcher. Its near-black tile frames the violet glass sheets.
 
 ### 8.4 90 Hz Motion, Icon Morphing & Pointer Focus Hygiene
@@ -906,7 +906,7 @@ export interface WorkspaceStore {
 ### 8.5 Preserved Block Cards & Auto-Recovering Images
 
 - **`PreservedBlockCard.tsx`:**
-  - Styled as a calm inset surface (`--bg-elevated`, `1px solid --border-subtle`, `10px` radius, subtle icon + type label like `Callout`, `Database`, `Subpage`, `Bookmark`, plus human-readable `title`/`summary`). Never displays raw JSON.
+  - Uses the same subtle raised edge and shadow as code blocks, with a `10px` radius, a type label such as `Callout`, `Database`, `Subpage`, or `Bookmark`, and a human-readable title and summary. Never displays raw JSON.
   - For `child_page` (`targetPageId` present): interactive row button opening `/p/<targetPageId>` inside Notion Lite.
   - For `callout`, `child_database`, `bookmark`, etc.: displays calm `"Preserved from Notion"` metadata (and subtle `"Open in Notion"` link if page `url` is available, or bookmark `url`).
 - **`NotionImage.tsx`:**

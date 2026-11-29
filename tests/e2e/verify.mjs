@@ -172,7 +172,7 @@ async function verifyTheme(page, colorScheme) {
 }
 
 async function verifyContrast(page, surface) {
-  const failures = await page.evaluate((surface) => {
+  const { failures, minimum } = await page.evaluate((surface) => {
     const root = getComputedStyle(document.documentElement);
     const dark = document.documentElement.dataset.theme === "dark";
     const token = (name) => root.getPropertyValue(name).trim();
@@ -192,58 +192,110 @@ async function verifyContrast(page, surface) {
       return (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
     }).reduce((sum, value) => sum + value, 0);
     const failures = [];
+    let minimum = Infinity;
     function check(label, ink, backgrounds) {
       for (const bg of backgrounds) {
         const a = luminance(over(ink, bg)), b = luminance(bg);
         const contrast = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        minimum = Math.min(minimum, contrast);
         if (contrast < 4.5) failures.push(`${label} (${contrast.toFixed(2)}:1)`);
       }
     }
     const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
     const actual = (selector, colors, pseudo) => check(selector, parse(style(selector, pseudo).color), colors);
+    const paint = (selector) => stops(style(selector).backgroundImage);
+    const layer = (colors, background) => colors.flatMap((color) => background.map((bg) => over(color, bg)));
     const canvas = parse(token("--bg-canvas"));
     const elevated = parse(token("--bg-elevated"));
     const hover = parse(token("--bg-hover"));
     const worstBackdrop = parse(dark ? "#FFFFFF" : "#000000");
-    const scrim = over(parse(token("--drawer-scrim")), worstBackdrop);
-    const glass = stops(token("--drawer-surface")).map((color) => over(color, scrim));
-    const sheet = over(parse(token("--sheet-surface")), worstBackdrop);
-    const dock = over(parse(token("--dock-surface")), worstBackdrop);
+    const curtain = over(parse(token("--drawer-scrim")), worstBackdrop);
+    // Saturation leaves the achromatic bound unchanged. Include the drawer's
+    // brightness step and a grain allowance before checking translucent paint.
+    const drawerBackdrop = curtain.map((value, index) => index === 3 ? value :
+      Math.min(255, value * (dark ? 1.08 : 1.04)));
+    const glass = layer(stops(token("--drawer-surface")), [drawerBackdrop])
+      .map((bg) => over(dark ? [255, 255, 255, .026] : [0, 0, 0, .026], bg));
+    const chrome = layer(stops(token("--glass-face")), [worstBackdrop]);
+    const viewport = over(parse(token("--bg-backdrop")), worstBackdrop);
+    const sheet = layer(stops(token("--glass-face")), [viewport]);
+    const cards = stops(token("--card-face"));
+    const topbar = layer(stops(token("--topbar-surface")), [worstBackdrop]);
+    const selection = stops(token("--nav-selection"));
+    const well = (selector, backgrounds) => layer([parse(style(selector).backgroundColor)], backgrounds);
+    const dialog = ".dialog[open]";
+
+    function dialogChrome() {
+      actual(`${dialog} .dialog-header h2`, sheet);
+      actual(`${dialog} .dialog-header button`, [...sheet, hover]);
+    }
+    function formControls() {
+      actual(`${dialog} label`, sheet);
+      actual(`${dialog} input`, well(`${dialog} input`, sheet));
+      actual(`${dialog} .primary`, paint(`${dialog} .primary`));
+      actual(`${dialog} .button:not(.primary)`, [...cards, hover]);
+    }
     if (surface === "reader") {
       actual(".note-title", [canvas]);
       actual(".prose li", [canvas]);
-      actual(".preserved-footer", [elevated]);
-      actual(".sync-indicator", [canvas]);
-      actual(".thumb-dock .dock-edit", [dock]);
-      actual(".dock-capture", [parse(style(".dock-capture").backgroundColor)]);
+      actual(".preserved-label", cards);
+      actual(".preserved-card", cards);
+      actual(".preserved-footer", cards);
+      actual(".sync-indicator", [canvas, ...topbar]);
+      actual(".breadcrumb", [canvas, ...topbar]);
+      actual(".topbar .icon-button", [canvas, hover, ...topbar]);
+      actual(".thumb-dock .dock-edit", [...chrome, hover]);
+      actual(".dock-capture", paint(".dock-capture"));
       check("Prose links", parse(token("--accent-text")), [canvas, elevated]);
     } else if (surface === "drawer") {
-      const active = stops(style(".tree-row[data-current='true']").backgroundImage).map((color) => over(color, glass[0]));
       actual(".workspace-name", glass);
-      actual(".sidebar-search button", glass.map((bg) => over(parse(style(".sidebar-search button").backgroundColor), bg)));
+      actual(".sidebar-search button", well(".sidebar-search button", glass));
       actual(".tree-link:not([aria-current])", [...glass, hover]);
-      actual(".tree-link[aria-current]", active);
-      actual(".tree-link[aria-current] .page-icon", active);
+      actual(".tree-link:not([aria-current]) .page-icon", [...glass, hover]);
+      actual(".tree-link[aria-current]", selection);
+      actual(".tree-link[aria-current] .page-icon", selection);
       actual(".theme-toggle", [...glass, hover]);
       actual(".sidebar-header .capture-trigger", [...glass, hover]);
+      actual(".sidebar-footer > button:last-child", [...glass, hover]);
     } else if (surface === "capture") {
-      actual(".dialog[open] label", [sheet]);
-      actual(".capture-form select", [parse(style(".capture-form select").backgroundColor), hover]);
+      dialogChrome();
+      formControls();
+      actual(".capture-form label .muted", sheet);
+      actual(".capture-form input", well(".capture-form input", sheet), "::placeholder");
+      actual(".capture-form textarea", well(".capture-form textarea", sheet));
+      actual(".capture-form select", [...well(".capture-form select", sheet), hover]);
       const chipFill = parse(style(".inbox-chip", "::before").backgroundColor);
-      actual(".inbox-chip", [sheet, hover].map((bg) => over(chipFill, bg)));
-      actual(".dialog[open] .primary", [parse(style(".dialog[open] .primary").backgroundColor)]);
-      actual(".dialog[open] .button:not(.primary)", [sheet, hover]);
-    } else {
-      actual(".action-page-title", [sheet]);
-      actual(".page-actions-list button", [sheet, hover]);
-      actual(".page-actions-list .danger", [sheet, hover]);
+      actual(".inbox-chip", layer([chipFill], [...sheet, hover]));
+    } else if (surface === "actions") {
+      dialogChrome();
+      actual(".action-page-title", sheet);
+      actual(".page-actions-list button", [...sheet, hover]);
+      actual(".page-actions-list .danger", [...sheet, hover]);
+    } else if (surface === "rename") {
+      dialogChrome();
+      formControls();
+    } else if (surface === "search") {
+      dialogChrome();
+      actual(".search-field input", well(".search-field input", sheet), "::placeholder");
+      actual(".search-field > svg", well(".search-field input", sheet));
+      actual(".search-heading", sheet);
+      actual(".search-results li[aria-selected='true'] strong", selection);
+      actual(".search-results li[aria-selected='true'] small", selection);
+      actual(".search-results li[aria-selected='false'] small", [...sheet, hover]);
+    } else if (surface === "desktop") {
+      actual(".sidebar-search kbd", well(".sidebar-search button", glass));
+      actual(".mode-track > span:nth-child(2)", selection);
+      actual(".mode-track > span:nth-child(3)", well(".mode-track", [...topbar, canvas]));
+      actual(".page-menu-items button", [...chrome, hover]);
+      actual(".page-menu-items .danger", [...chrome, hover]);
     }
-    return failures;
+    return { failures, minimum };
   }, surface);
   assert.deepEqual(failures, [], `WCAG AA contrast failures in ${surface}`);
+  return minimum;
 }
 
-async function verifyRound3Contrast(page) {
+async function verifyGlassContrast(page) {
   await button(page, "Open navigation").tap();
   const publicSection = treeLink(page, "3. Public (CMS)");
   if (await button(navigation(page), "Expand 3. Public (CMS)").count()) {
@@ -253,25 +305,42 @@ async function verifyRound3Contrast(page) {
   await treeLink(page, "Protocols").tap();
   await heading(page, "Protocols").waitFor();
   const dock = page.getByRole("group", { name: "Note shortcuts" });
+  const minimum = {};
+  for (const scheme of ["light", "dark"]) {
+    const ratios = [];
+    await page.emulateMedia({ colorScheme: scheme });
+    await verifyTheme(page, scheme);
+    await page.waitForFunction(() => document.querySelector(".dock-edit").getAnimations().length === 0);
+    ratios.push(await verifyContrast(page, "reader"));
+    await button(page, "Open navigation").tap();
+    ratios.push(await verifyContrast(page, "drawer"));
+    await treeLink(page, "Protocols").press("Shift+F10");
+    ratios.push(await verifyContrast(page, "actions"));
+    await button(page.getByRole("dialog", { name: "Page Actions" }), "Rename page").tap();
+    const rename = page.getByRole("dialog", { name: "Rename page" });
+    await rename.getByLabel("Page title").fill("A new title");
+    ratios.push(await verifyContrast(page, "rename"));
+    await button(rename, "Cancel").tap();
+    await closeNavigation(page).tap();
+    await button(dock, "Quick Capture").tap();
+    ratios.push(await verifyContrast(page, "capture"));
+    await button(page.getByRole("dialog", { name: "Quick Capture" }), "Cancel").tap();
+    await button(dock, "Search notes").tap();
+    await page.locator(".search-results li[aria-selected='false'] small").first().waitFor();
+    ratios.push(await verifyContrast(page, "search"));
+    await button(page.getByRole("dialog", { name: "Search notes" }), "Close").tap();
+    minimum[scheme] = Math.min(...ratios);
+  }
+  await page.setViewportSize(desktop.viewport);
+  await button(page, "Hide sidebar").waitFor();
+  await button(page, "Page options").click();
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
     await verifyTheme(page, scheme);
-    await page.waitForFunction(({ fill, ink }) =>
-      getComputedStyle(document.querySelector(".dock-capture")).backgroundColor === fill &&
-      getComputedStyle(document.querySelector(".dock-edit")).color === ink,
-    scheme === "dark" ? { fill: "rgb(92, 98, 242)", ink: "rgb(170, 177, 190)" }
-      : { fill: "rgb(84, 90, 239)", ink: "rgb(78, 88, 112)" });
-    await verifyContrast(page, "reader");
-    await button(page, "Open navigation").tap();
-    await verifyContrast(page, "drawer");
-    await treeLink(page, "Protocols").press("Shift+F10");
-    await verifyContrast(page, "actions");
-    await button(page.getByRole("dialog", { name: "Page Actions" }), "Close").tap();
-    await closeNavigation(page).tap();
-    await button(dock, "Quick Capture").tap();
-    await verifyContrast(page, "capture");
-    await button(page.getByRole("dialog", { name: "Quick Capture" }), "Cancel").tap();
+    await page.waitForFunction(() => document.querySelector(".mode-switch").getAnimations({ subtree: true }).length === 0);
+    minimum[scheme] = Math.min(minimum[scheme], await verifyContrast(page, "desktop"));
   }
+  console.log(`PASS glass text contrast (light ${minimum.light.toFixed(2)}:1, dark ${minimum.dark.toFixed(2)}:1 minimum)`);
 }
 
 async function verifyIcon(page, { src, type, sizes }) {
@@ -627,7 +696,8 @@ async function verifyMobileMotion(page) {
   await touch("touchMove", [65, 340]);
   await touch("touchEnd");
   await open.waitFor();
-  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1);
+  await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().right <= .1 &&
+    new DOMMatrixReadOnly(getComputedStyle(document.querySelector(".workspace-main")).transform).isIdentity);
 
   const readTitle = await heading(page, "To Do").boundingBox();
   const prose = note(page).getByText("This week", { exact: true });
@@ -643,7 +713,8 @@ async function verifyMobileMotion(page) {
   await pointerFocus(title);
   const editTitle = await title.boundingBox();
   assert(Math.abs(readTitle.x - editTitle.x) < 1 && Math.abs(readTitle.y - editTitle.y) < 1 &&
-    Math.abs(readTitle.height - editTitle.height) < 1, "Read and Edit titles should occupy the same position and height");
+    Math.abs(readTitle.height - editTitle.height) < 1,
+    `Read and Edit title geometry differs: ${JSON.stringify({ readTitle, editTitle })}`);
 
   const original = await input.inputValue();
   for (const [current, expected] of [
@@ -674,7 +745,7 @@ async function verifyMobileMotion(page) {
   const sheet = page.getByRole("dialog", { name: "Quick Capture" });
   await sheet.waitFor();
   await page.waitForFunction(() => Math.abs(document.querySelector(".dialog[open]").getBoundingClientRect().bottom - innerHeight) < 1);
-  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "20px");
+  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "26px");
   await pointerFocus(sheet.getByRole("textbox", { name: "Title" }));
   await sheet.getByRole("combobox", { name: "Save to" }).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
   await sheet.getByRole("combobox", { name: "Save to" }).focus();
@@ -1191,7 +1262,7 @@ async function verify(browser, reportFailure) {
   await verifyFormatting(mobile);
   await verifyMobileMotion(mobile);
   await verifyMobilePageActions(mobile);
-  await verifyRound3Contrast(mobile);
+  await verifyGlassContrast(mobile);
   await mobile.context().close();
   await verifyCheckbox(page);
   console.log("PASS AC-3 reading widths, mobile formatting and checkbox persistence");
