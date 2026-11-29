@@ -222,6 +222,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   letter-spacing: -.02em;
 }
 .workspace-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-name .brand-mark { flex: none; }
 .sidebar-search { padding: var(--space-1) var(--space-3) var(--space-3); }
 .sidebar-search button {
   display: flex;
@@ -240,7 +241,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .sidebar-scroll, .note-scroll, .search-results, .dialog { overscroll-behavior: contain; }
 .sidebar-scroll { min-height: 0; overflow-y: auto; touch-action: pan-y; padding: var(--space-1) var(--space-3) var(--space-3); }
 .workspace-tree, .tree-children { list-style: none; margin: 0; padding: 0; }
-.tree-children { margin-inline-start: var(--space-2); padding-inline-start: var(--space-1); border-inline-start: 1px solid var(--border-subtle); }
+.tree-children { margin-inline-start: var(--space-2); padding-inline-start: calc(var(--space-2) - 1px); border-inline-start: 1px solid var(--border-subtle); }
 .tree-row { display: flex; min-width: 0; align-items: stretch; border-radius: var(--radius-control); }
 .tree-row[data-current="true"] { background: var(--accent-soft); }
 .tree-link[aria-current] { color: var(--accent); }
@@ -250,7 +251,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  padding: 0 var(--space-2);
+  padding-inline-end: var(--space-1);
   border-radius: var(--radius-control);
   color: var(--ink-primary);
   text-decoration: none;
@@ -258,16 +259,15 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 }
 .tree-link:focus-visible, .tree-row button:focus-visible { outline-offset: -2px; }
 .tree-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tree-row > .tree-link:first-child { padding-inline-start: var(--space-3); }
 .tree-branch[data-section="true"] > .tree-row .tree-title { font-weight: 670; }
 .tree-emoji { flex: 0 0 19px; text-align: center; }
 .tree-link svg { color: var(--ink-secondary); }
+.disclosure { flex: 0 0 var(--disclosure-width, var(--target)); min-width: 0; }
 .disclosure svg { width: 15px; height: 15px; transition: transform var(--dur-micro) var(--ease-out); }
 .disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sidebar-empty { padding: var(--space-2); font-size: .875rem; }
 .sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); border-top: 1px solid var(--border-subtle); padding: var(--space-2) var(--space-3); }
-.sidebar-settings { display: flex; align-items: center; }
-.system-theme { font-size: .6875rem; color: var(--ink-secondary); border-radius: var(--radius-control); }
+.theme-toggle { padding-inline: var(--space-3); }
 
 .menu-icon path, .theme-rays, .theme-core, .theme-cutout {
   transform-origin: center;
@@ -486,7 +486,9 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   background: var(--accent);
   color: var(--accent-ink);
   box-shadow: 0 4px 15px #0003;
+  transition: opacity var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
 }
+.capture-fab[data-drawer-open="true"] { opacity: 0; pointer-events: none; transform: scale(.92); }
 .capture-fab svg { width: 22px; height: 22px; }
 .empty-note {
   display: grid;
@@ -573,7 +575,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 @media (hover: hover) {
-  .icon-button:not(:disabled):hover, .system-theme:hover, .page-menu-items button:not(:disabled):hover,
+  .icon-button:not(:disabled):hover, .page-menu-items button:not(:disabled):hover,
   .sidebar-search button:hover, .tree-row:not([data-current="true"]):hover, .button:not(:disabled, .primary):hover,
   .sync-indicator:is(button):hover, a.preserved-card:hover, .search-results li:not([aria-selected="true"]):hover {
     background: var(--bg-hover);
@@ -587,6 +589,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   .sidebar { position: relative; z-index: 1; width: auto; transform: none; transition: none; }
   .sidebar[data-open="true"] { transform: none; will-change: auto; }
   .sidebar-header { padding-inline: var(--space-4); }
+  .workspace-tree { --disclosure-width: 24px; }
   .topbar { padding-inline: var(--space-4); gap: var(--space-2); }
   .breadcrumb { font-size: .875rem; }
   .sync-indicator { font-size: .75rem; }

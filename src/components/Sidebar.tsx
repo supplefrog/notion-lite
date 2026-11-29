@@ -1,8 +1,10 @@
 import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "react";
 import type { TreeNode, TreeResponse } from "../../shared/types";
 import { getResolvedTheme, getThemePreference, setThemePreference, subscribeToTheme } from "../lib/theme";
-import { Icon, MenuIcon, ThemeIcon } from "./Icons";
-import { SyncIndicator, type SyncLabel } from "./TopBar";
+import { BrandMark, Icon, MenuIcon, ThemeIcon } from "./Icons";
+
+const themeLabels = { system: "System", dark: "Dark", light: "Light" } as const;
+const nextTheme = { system: "dark", dark: "light", light: "system" } as const;
 
 interface TreeProps {
   activeId: string | null; expanded: readonly string[];
@@ -13,9 +15,9 @@ function TreeBranch({ node, activeId, expanded, openPage, toggle }: TreeProps & 
   const open = expanded.includes(node.id);
   return <li className="tree-branch" data-section={node.isSection}>
     <div className="tree-row" data-current={activeId === node.id}>
-      {node.children.length > 0 && <button className="icon-button disclosure" type="button" title={open ? "Collapse" : "Expand"}
+      {node.children.length > 0 ? <button className="icon-button disclosure" type="button" title={open ? "Collapse" : "Expand"}
         aria-expanded={open} aria-label={(open ? "Collapse " : "Expand ") + node.title}
-        onClick={() => toggle(node.id)}><Icon name="chevron" /></button>}
+        onClick={() => toggle(node.id)}><Icon name="chevron" /></button> : <span className="disclosure" aria-hidden="true" />}
       <a className="tree-link" href={"/p/" + encodeURIComponent(node.id)} aria-current={activeId === node.id ? "page" : undefined}
         title={node.title} onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -33,14 +35,15 @@ function TreeBranch({ node, activeId, expanded, openPage, toggle }: TreeProps & 
   </li>;
 }
 
-export function Sidebar({ tree, treeError, mobile, open, close, search, capture, signOut, syncLabel, onRetry, ...treeProps }:
+export function Sidebar({ tree, treeError, mobile, open, close, search, capture, signOut, ...treeProps }:
   TreeProps & { tree: TreeResponse | null; treeError: string | null; mobile: boolean; open: boolean; close: () => void;
-    search: () => void; capture: () => void; signOut: () => void; syncLabel: SyncLabel; onRetry: () => void }) {
+    search: () => void; capture: () => void; signOut: () => void }) {
   const sidebar = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const gesture = useRef<{ pointer: number; x: number; y: number; swiping: boolean } | undefined>(undefined);
   const dark = useSyncExternalStore(subscribeToTheme, getResolvedTheme) === "dark";
   const preference = useSyncExternalStore(subscribeToTheme, getThemePreference);
+  const nextPreference = nextTheme[preference];
 
   useEffect(() => {
     if (mobile && open) closeButton.current?.focus({ preventScroll: true });
@@ -101,7 +104,7 @@ export function Sidebar({ tree, treeError, mobile, open, close, search, capture,
       <header className="sidebar-header">
         {mobile && <button className="icon-button" type="button" aria-label="Close navigation" ref={closeButton}
           onClick={close}><MenuIcon open={open} /></button>}
-        <div className="workspace-name"><img src="/icons/icon.svg" width="24" height="24" alt="" /><strong>Notion Lite</strong></div>
+        <div className="workspace-name"><BrandMark size={24} /><strong>Notion Lite</strong></div>
         <button className="icon-button capture-trigger" type="button" aria-label="Quick Capture" title="Quick Capture"
           disabled={!tree?.inboxPageId} onClick={capture}><Icon name="plus" /></button>
       </header>
@@ -116,15 +119,11 @@ export function Sidebar({ tree, treeError, mobile, open, close, search, capture,
         </ul> : <p className="sidebar-empty muted">{treeError ? "Workspace unavailable." : "Loading notes…"}</p>}
       </nav>
       <footer className="sidebar-footer">
-        <SyncIndicator label={syncLabel} onRetry={onRetry} />
-        <div className="sidebar-settings">
-          <button className="icon-button" type="button" aria-label={dark ? "Use light theme" : "Use dark theme"}
-            title={dark ? "Use light theme" : "Use dark theme"} onClick={() => setThemePreference(dark ? "light" : "dark")}>
-            <ThemeIcon dark={dark} />
-          </button>
-          {preference !== "system" && <button className="system-theme" type="button" onClick={() => setThemePreference("system")}>System</button>}
-          <button className="icon-button" type="button" aria-label="Sign out" title="Sign out" onClick={signOut}><Icon name="logout" /></button>
-        </div>
+        <button className="icon-button theme-toggle" type="button" aria-label={`${themeLabels[preference]} theme`}
+          title={`Switch to ${nextPreference} theme`} onClick={() => setThemePreference(nextPreference)}>
+          <ThemeIcon dark={dark} /><span>{themeLabels[preference]}</span>
+        </button>
+        <button className="icon-button" type="button" aria-label="Sign out" title="Sign out" onClick={signOut}><Icon name="logout" /></button>
       </footer>
     </aside>
   </>;

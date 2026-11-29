@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { AppMode, AuthStatusResponse } from "../../shared/types";
 import { api, ApiError } from "../lib/api";
-import { Icon } from "./Icons";
+import { BrandMark, Icon } from "./Icons";
 
 export function LockScreen({ status, onUnlock, notice }: {
   status?: AuthStatusResponse; onUnlock: (mode: AppMode) => void; notice?: string;
@@ -56,7 +56,7 @@ export function LockScreen({ status, onUnlock, notice }: {
   const message = remaining ? `Too many attempts. Try again in ${remaining}s.` : error || notice;
   return <main className="lock-screen">
     <div className="lock-panel">
-      <img src="/icons/icon.svg" alt="" width="48" height="48" />
+      <BrandMark size={48} />
       <h1>Notion Lite</h1>
       {status?.configured === false && <p role="alert" className="error">The workspace server needs configuration before it can be unlocked.</p>}
       <form onSubmit={unlock}>

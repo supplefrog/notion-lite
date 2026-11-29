@@ -1,0 +1,704 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs, promisify } from "node:util";
+import { chromium } from "playwright-core";
+
+const run = promisify(execFile);
+const { values } = parseArgs({ options: { "screenshots-dir": { type: "string" } } });
+const screenshots = values["screenshots-dir"] || process.env.SCREENSHOTS_DIR;
+const port = Number(process.env.E2E_PORT ?? 4173);
+assert(Number.isInteger(port) && port > 0 && port <= 65535, "E2E_PORT must be a valid TCP port");
+
+const baseURL = `http://127.0.0.1:${port}`;
+const previewVersion = `e2e-${process.pid}`;
+const timeout = 10_000;
+const windows = process.platform === "win32";
+const desktop = { viewport: { width: 1440, height: 920 }, colorScheme: "light" };
+const pixel7 = {
+  viewport: { width: 412, height: 915 }, screen: { width: 412, height: 915 },
+  deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, colorScheme: "light",
+};
+const imagePath = "/api/blocks/blk-img-expired-demo/image";
+const expiredAsset = `${imagePath}?asset=1&expired=1`;
+const remoteRoute = /^\/p\/page-[\da-f-]{36}$/;
+const localRoute = /^\/p\/local-[\da-f-]{36}$/;
+const essayTitle = "Why Fast Tools Change How You Think";
+const keyboardTitle = "Mechanical Keyboards 2026";
+const sections = new Map([
+  ["1. Inbox", ["Messages Archive", "To Do", "Tools", "Unsorted", "Pixel 7 PWA Checklist"]],
+  ["2. Private", ["Career & Study", "Creds", "Diary", "Dreams", "Reflections"]],
+  ["3. Public (CMS)", ["Buying Guides", "Essays & Ideas", "Protocols", "Skills", "Quick Reference", "Archive Notes"]],
+]);
+
+function launchPreview() {
+  const args = ["run", "preview", "--", "--host", "127.0.0.1", "--port", String(port), "--strictPort"];
+  const child = spawn(windows ? process.env.ComSpec || "cmd.exe" : "npm",
+    windows ? ["/d", "/c", "npm", ...args] : args, {
+      cwd: resolve(import.meta.dirname, "../.."),
+      env: {
+        ...process.env,
+        NOTION_MODE: "mock", DEV_ALLOW_MOCK: "true", NOTION_TOKEN: "", NOTION_INBOX_PAGE_ID: "",
+        APP_PASSPHRASE: "demo", SESSION_SECRET: "notion-lite-local-e2e-session-secret", APP_VERSION: previewVersion,
+      },
+      detached: !windows, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    });
+  let output = "";
+  let failure;
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+  }
+  const closed = new Promise((done) => child.once("close", done));
+  child.on("error", (error) => { failure = error; });
+
+  return {
+    async ready() {
+      const deadline = Date.now() + timeout;
+      while (!failure && child.exitCode === null && Date.now() < deadline) {
+        const response = await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(1_000) }).catch(() => null);
+        const health = response?.status === 200 ? await response.json().catch(() => null) : null;
+        if (health?.version === previewVersion && health.mode === "mock" && health.ok === true) return;
+        await delay(100);
+      }
+      throw new Error(`Mock preview failed to start on ${baseURL}\n${output}`, { cause: failure });
+    },
+    async stop() {
+      if (!child.pid) return;
+      if (windows) {
+        if (child.exitCode === null) {
+          try {
+            await run("taskkill.exe", ["/pid", String(child.pid), "/T", "/F"], { timeout, windowsHide: true });
+          } catch (error) {
+            if (child.exitCode === null && child.signalCode === null) throw error;
+          }
+        }
+      } else {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+      await closed;
+    },
+  };
+}
+
+// Chromium forwards browser-generated resource errors alongside JavaScript console errors.
+// The test deliberately rejects one login and disconnects auth status during the offline reload.
+function watchContext(context, reportFailure) {
+  const expectedNetworkErrors = new Map();
+  context.on("weberror", (event) => reportFailure(event.error()));
+  context.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const { url } = message.location();
+    const detail = message.text();
+    if (message.args().length === 0) {
+      if (url === baseURL + expiredAsset && /^Failed to load resource:.*\b403\b/.test(detail)) return;
+      const expected = expectedNetworkErrors.get(url);
+      if (expected?.test(detail)) {
+        expectedNetworkErrors.delete(url);
+        return;
+      }
+    }
+    reportFailure(new Error(`Unexpected browser console error at ${url}: ${detail}`));
+  });
+  return (path, pattern) => expectedNetworkErrors.set(baseURL + path, pattern);
+}
+
+function waitForResponse(page, method, path) {
+  return page.waitForResponse((response) => response.request().method() === method && response.url() === baseURL + path);
+}
+
+async function json(request, path, options) {
+  const response = await request.fetch(path, options);
+  assert.equal(response.status(), 200, `${options?.method ?? "GET"} ${path}`);
+  return response.json();
+}
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const heading = (page, name) => page.getByRole("heading", { name, level: 1, exact: true });
+const navigation = (page) => page.getByRole("navigation", { name: "Notes" });
+const closeNavigation = (page) => button(page.getByRole("dialog", { name: "Workspace navigation" }), "Close navigation");
+const note = (page) => page.getByRole("article", { name: "Note" });
+const treeLink = (page, name) => navigation(page).getByRole("link", { name, exact: true });
+const saved = (page) => page.locator(".topbar").getByText("Saved", { exact: true }).waitFor();
+const queued = (page, count) => page.locator(".topbar").getByText(`Offline · ${count} queued`, { exact: true }).waitFor();
+
+async function unlock(page, passphrase = "demo") {
+  await page.getByLabel("Workspace passphrase").fill(passphrase);
+  const [response] = await Promise.all([waitForResponse(page, "POST", "/api/auth/login"), button(page, "Unlock").click()]);
+  return response;
+}
+
+async function verifyLockScreen(page) {
+  await heading(page, "Notion Lite").waitFor();
+  await page.getByText("Local demo workspace — passphrase: demo", { exact: true }).waitFor();
+}
+
+async function verifyAuth(page, allowNetworkError) {
+  assert.equal((await page.request.get("/api/tree")).status(), 401);
+  await page.goto("/");
+  await verifyLockScreen(page);
+  allowNetworkError("/api/auth/login", /^Failed to load resource:.*\b401\b/);
+  assert.equal((await unlock(page, "wrong passphrase")).status(), 401);
+  await page.getByRole("alert").getByText("That passphrase didn’t match.").waitFor();
+  assert.equal((await unlock(page)).status(), 200);
+  await saved(page);
+  const session = (await page.context().cookies()).find(({ name }) => name === "nl_session");
+  assert(session?.value && session.httpOnly, "Login must set the HttpOnly nl_session cookie");
+
+  const blocked = await page.request.post("/api/pages", {
+    headers: { Origin: "https://cross-origin.example", "Sec-Fetch-Site": "cross-site" },
+    data: { title: "Cross-origin note" },
+  });
+  assert.equal(blocked.status(), 403, "Cross-origin writes must be rejected");
+
+  // Use a separate rate-limiter key so the lockout cannot affect subsequent demo logins.
+  const headers = { "X-Forwarded-For": "192.0.2.4" };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const response = await page.request.post("/api/auth/login", { headers, data: { passphrase: "incorrect" } });
+    assert.equal(response.status(), attempt === 5 ? 429 : 401, `Rate limit attempt ${attempt + 1}`);
+    if (attempt === 5) assert(Number(response.headers()["retry-after"]) > 0, "429 must include a positive Retry-After");
+  }
+}
+
+async function verifyTheme(page, colorScheme) {
+  const color = colorScheme === "light" ? "#FCFCFA" : "#131315";
+  await page.waitForFunction(({ colorScheme, color }) => document.documentElement.dataset.theme === colorScheme &&
+    document.querySelector('meta[name="theme-color"]')?.content === color, { colorScheme, color });
+}
+
+async function verifyIcon(page, { src, type, sizes }) {
+  const response = await page.request.get(src);
+  assert.equal(response.status(), 200, src);
+  assert.equal(response.headers()["content-type"]?.split(";")[0], type, src);
+  const bytes = await response.body();
+  const size = await page.evaluate(async (url) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return `${image.naturalWidth}x${image.naturalHeight}`;
+  }, `data:${type};base64,${bytes.toString("base64")}`);
+  assert.notEqual(size, "0x0", src);
+  if (sizes !== "any") assert(sizes.split(/\s+/).includes(size), `${src}: decoded ${size}, manifest lists ${sizes}`);
+}
+
+async function verifyPwa(page) {
+  const manifest = await json(page.request, "/manifest.webmanifest");
+  assert.equal(await page.locator('link[rel="manifest"]').getAttribute("href"), "/manifest.webmanifest");
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.start_url, "/");
+  assert(manifest.icons.some(({ type }) => type === "image/svg+xml"), "Missing SVG icon");
+  assert(manifest.icons.some(({ sizes, type }) => sizes === "192x192" && type === "image/png"), "Missing 192px PNG icon");
+  assert(manifest.icons.some(({ sizes, type, purpose }) => sizes === "512x512" && type === "image/png" && purpose === "any"), "Missing standard 512px PNG icon");
+  assert(manifest.icons.some(({ sizes, type, purpose }) => sizes === "512x512" && type === "image/png" && purpose === "maskable"), "Missing maskable 512px PNG icon");
+  for (const icon of manifest.icons) await verifyIcon(page, icon);
+  await verifyIcon(page, {
+    src: await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"), type: "image/png", sizes: "180x180",
+  });
+  await page.waitForFunction(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.active?.state === "activated" &&
+      new URL(registration.active.scriptURL).pathname === "/sw.js" && !!navigator.serviceWorker.controller;
+  });
+  const [tree] = await Promise.all([
+    waitForResponse(page, "GET", "/api/tree"), page.evaluate(async () => (await fetch("/api/tree")).status),
+  ]);
+  assert.equal(tree.status(), 200, "The controlled page can still reach the authenticated API");
+  assert.equal(tree.fromServiceWorker(), false, "The service worker must bypass the workspace API");
+}
+
+async function verifyTree(page) {
+  const tree = navigation(page).locator(".workspace-tree");
+  await treeLink(page, "3. Public (CMS)").waitFor();
+  const roots = tree.locator(":scope > li > .tree-row .tree-title");
+  assert.deepEqual(await roots.allTextContents(), [...sections.keys()]);
+  for (const [title, children] of sections) {
+    const branch = tree.locator(":scope > li").filter({ has: page.getByRole("link", { name: title, exact: true }) });
+    const expand = button(branch, `Expand ${title}`);
+    if (await expand.isVisible()) await expand.click();
+    assert.deepEqual((await branch.locator(":scope > ul > li > .tree-row .tree-title").allTextContents()).sort(), [...children].sort());
+  }
+  for (const [title, child] of [["Buying Guides", keyboardTitle], ["Essays & Ideas", essayTitle]]) {
+    const expand = button(navigation(page), `Expand ${title}`);
+    if (await expand.isVisible()) await expand.click();
+    await treeLink(page, child).waitFor();
+  }
+  const iconX = async (title) => (await treeLink(page, title).locator("svg").boundingBox()).x;
+  const parentX = await iconX("Buying Guides");
+  assert.equal(await iconX("Archive Notes"), parentX, "Sibling note icons should align");
+  assert.equal(await iconX(keyboardTitle), parentX + 16, "Child note icons should indent by 16px");
+  if (page.viewportSize().width < 900) {
+    const disclosure = await button(navigation(page), "Collapse Buying Guides").boundingBox();
+    assert(disclosure.width >= 44 && disclosure.height >= 44, "Mobile disclosure needs a 44px touch target");
+    const title = treeLink(page, keyboardTitle).locator(".tree-title");
+    assert(await title.evaluate((element) => element.scrollWidth <= element.clientWidth), "The keyboard note title should fit the Pixel 7 drawer");
+  }
+}
+
+async function openNote(page, title) {
+  if (await button(page, "Open navigation").isVisible()) await button(page, "Open navigation").click();
+  await treeLink(page, title).click();
+  await heading(page, title).waitFor();
+}
+
+async function verifyImages(page) {
+  const [old, metadata, asset] = await Promise.all([
+    waitForResponse(page, "GET", expiredAsset),
+    waitForResponse(page, "GET", imagePath),
+    page.waitForResponse((response) => response.url().startsWith(`${baseURL}${imagePath}?asset=1&token=`)),
+    openNote(page, "Reflections"),
+  ]);
+  assert.equal(old.status(), 403);
+  assert.equal(metadata.status(), 200);
+  assert.equal(asset.url(), baseURL + (await metadata.json()).url);
+  assert.equal(asset.status(), 200);
+  assert.match(asset.headers()["content-type"], /^image\/svg\+xml\b/);
+  await page.waitForFunction(() => {
+    const images = [...document.querySelectorAll(".note img")];
+    return images.length === 2 && images.every((image) => image.complete && image.naturalWidth > 0);
+  });
+}
+
+async function verifyReading(page) {
+  for (const title of ["Tools", essayTitle, "To Do", "Reflections"]) {
+    if (title === "Reflections") await verifyImages(page);
+    else await openNote(page, title);
+    if (title === "Tools") assert.equal(await note(page).locator("pre code").count(), 2);
+    if (title === essayTitle) await note(page).getByRole("link", { name: "web performance notes" }).waitFor();
+    const { scrollWidth, clientWidth, noteWidth, noteClient } = await page.evaluate(() => {
+      const root = document.documentElement;
+      const note = document.querySelector(".note-scroll");
+      return { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth, noteWidth: note.scrollWidth, noteClient: note.clientWidth };
+    });
+    assert(scrollWidth <= clientWidth && noteWidth <= noteClient,
+      `Horizontal overflow in ${title} at ${page.viewportSize().width}px (${scrollWidth}/${clientWidth}, note ${noteWidth}/${noteClient})`);
+  }
+}
+
+async function verifyDrawer(page) {
+  await openNote(page, essayTitle);
+  const scroll = page.locator(".note-scroll");
+  const start = await scroll.evaluate((element) => {
+    element.scrollTop = Math.min(320, element.scrollHeight - element.clientHeight);
+    return element.scrollTop;
+  });
+  assert(start > 0, "Expected the mobile essay to scroll");
+  const scrollTop = () => scroll.evaluate((element) => element.scrollTop);
+  await button(page, "Edit note").tap();
+  assert.equal(await scrollTop(), start, "Entering Edit mode moved the note");
+  await button(page, "Done editing").tap();
+  assert.equal(await scrollTop(), start, "Returning to Read mode moved the note");
+  const open = button(page, "Open navigation");
+  const close = closeNavigation(page);
+  const dismissals = [
+    () => page.keyboard.press("Escape"),
+    () => page.locator(".drawer-scrim[data-open=true]").tap({ position: { x: 400, y: 240 } }),
+    () => close.tap(),
+  ];
+  for (const dismiss of dismissals) {
+    await open.tap();
+    await close.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Close navigation");
+    await page.waitForFunction(() => {
+      const style = getComputedStyle(document.querySelector(".capture-fab"));
+      return style.opacity === "0" && style.pointerEvents === "none";
+    });
+    assert.equal(await button(page, "Quick Capture").count(), 1, "Only the drawer capture action should be accessible");
+    await dismiss();
+    await open.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
+    assert.equal(await scrollTop(), start, "Opening or dismissing navigation moved the note");
+  }
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".capture-fab")).opacity === "1");
+  await openNote(page, "To Do");
+  assert.equal(await scrollTop(), 0, "Opening another note should reset scroll");
+  await openNote(page, essayTitle);
+  assert.equal(await scrollTop(), 0, "Reopening a previously scrolled note should start at the top");
+}
+
+async function verifyModalityAndTheme(page) {
+  await verifyTheme(page, "light");
+  const theme = (preference) => button(page, `${preference} theme`).filter({ hasText: preference });
+  await theme("System").click();
+  await verifyTheme(page, "dark");
+  assert.equal(await page.locator("html").getAttribute("data-input-modality"), "pointer");
+  assert.equal(await theme("Dark").evaluate((element) => getComputedStyle(element).outlineStyle), "none");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.locator("html").getAttribute("data-input-modality"), "keyboard");
+  assert.equal(await page.locator(":focus").evaluate((element) => getComputedStyle(element).outlineWidth), "2px");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await page.locator("html").evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--dur-ui"))), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await theme("Dark").click();
+  await verifyTheme(page, "light");
+  await theme("Light").click();
+  await theme("System").waitFor();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await verifyTheme(page, "dark");
+}
+
+async function capture(page, name) {
+  if (!screenshots) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: resolve(screenshots, `${name}.png`), animations: "disabled", scale: "device" });
+}
+
+async function verifyFormatting(page) {
+  await openNote(page, "To Do");
+  await button(page, "Edit note").tap();
+  const bar = page.getByRole("group", { name: "Markdown formatting" });
+  await bar.waitFor();
+  const controls = bar.getByRole("button");
+  assert.equal(await controls.count(), 9);
+  for (const control of await controls.all()) {
+    const box = await control.boundingBox();
+    assert(box && box.width >= 44 && box.height >= 44, `${await control.getAttribute("aria-label")} must have a 44×44px hit area`);
+  }
+  const field = page.getByRole("textbox", { name: "Markdown", exact: true });
+  const original = await field.inputValue();
+  const selection = "Back up travel photos";
+  const start = original.indexOf(selection);
+  assert(start >= 0, "Expected a known Markdown selection");
+  await field.focus();
+  await field.evaluate((element, { start, length }) => element.setSelectionRange(start, start + length), { start, length: selection.length });
+  await button(bar, "Bold").tap();
+  assert.equal(await field.inputValue(), original.replace(selection, `**${selection}**`));
+  await page.waitForFunction(({ start, length }) => {
+    const element = document.activeElement;
+    return element instanceof HTMLTextAreaElement && element.selectionStart === start && element.selectionEnd === start + length;
+  }, { start: start + 2, length: selection.length });
+  await field.fill(original);
+  await button(page, "Done editing").tap();
+  await saved(page);
+}
+
+async function verifyCheckbox(page) {
+  await openNote(page, "To Do");
+  const checkbox = page.getByRole("checkbox", { name: "Back up travel photos" });
+  assert.equal(await checkbox.isChecked(), false, "Seeded checkbox should start unchecked");
+  const [patched] = await Promise.all([waitForResponse(page, "PATCH", "/api/pages/page-todo"), checkbox.check()]);
+  assert.equal(patched.status(), 200);
+  assert.equal((await patched.json()).stats.updated, 1);
+  await saved(page);
+  await page.reload();
+  await heading(page, "To Do").waitFor();
+  assert.equal(await checkbox.isChecked(), true, "Checkbox must survive reload");
+}
+
+async function verifyPreservedCard(page, { title, label, card, id }) {
+  await openNote(page, title);
+  const preserved = note(page).getByRole("complementary").filter({ hasText: card });
+  await preserved.getByText("Preserved from Notion", { exact: true }).waitFor();
+  assert.equal(await preserved.innerText(), `${label}\n${card}\nPreserved from Notion`);
+
+  const path = `/api/pages/${id}`;
+  const before = await json(page.request, path);
+  const index = before.blocks.findIndex((block) => block.kind === "opaque");
+  assert(index > 0 && index < before.blocks.length - 1, "Expected editable content around the preserved card");
+  const edits = ["Revised opening paragraph.", "Revised closing paragraph."];
+  await button(page, "Edit note").click();
+  const above = page.getByRole("textbox", { name: "Markdown segment 1" });
+  const below = page.getByRole("textbox", { name: "Markdown segment 2" });
+  const belowMarkdown = await below.inputValue();
+  const [patched] = await Promise.all([
+    waitForResponse(page, "PATCH", path),
+    (async () => {
+      await above.fill(edits[0]);
+      await below.fill(belowMarkdown.replace(/[^\n]+$/, edits[1]));
+      await button(page, "Done editing").click();
+    })(),
+  ]);
+  assert.equal(patched.status(), 200);
+  assert.deepEqual((await patched.json()).stats, {
+    unchanged: before.blocks.length - 3, updated: 2, inserted: 0, deleted: 0, preservedOpaque: 1, apiCalls: 2,
+  });
+  await saved(page);
+  const after = await json(page.request, path);
+  assert.deepEqual(after.blocks.map(({ id }) => id), before.blocks.map(({ id }) => id));
+  assert.deepEqual(after.blocks[index], before.blocks[index]);
+  await page.reload();
+  await heading(page, title).waitFor();
+  const blocks = note(page).locator(".prose > *");
+  assert((await blocks.nth(index - 1).innerText()).includes(edits[0]));
+  assert((await blocks.nth(index).innerText()).includes(card));
+  assert((await blocks.last().innerText()).includes(edits[1]));
+}
+
+async function verifySubpageAndSearch(page) {
+  await openNote(page, "Buying Guides");
+  await note(page).getByRole("link", { name: `Subpage ${keyboardTitle}` }).click();
+  assert.equal(new URL(page.url()).pathname, "/p/page-keyboards-2026");
+  await heading(page, keyboardTitle).waitFor();
+  await page.goBack();
+  await heading(page, "Buying Guides").waitFor();
+
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("combobox", { name: "Search notes" });
+  const recent = page.getByRole("listbox", { name: "Recent notes" });
+  assert.equal(await input.inputValue(), "");
+  await recent.getByRole("option").first().waitFor();
+  const query = "/api/search?q=Keyboards&limit=20";
+  const result = page.getByRole("listbox", { name: "Matching notes" }).getByRole("option", { name: new RegExp(keyboardTitle) });
+  const localResultSeen = Promise.withResolvers();
+  const holdRemote = async (route) => {
+    await localResultSeen.promise;
+    await route.continue();
+  };
+  await page.route(baseURL + query, holdRemote);
+  try {
+    const [remote] = await Promise.all([
+      waitForResponse(page, "GET", query),
+      (async () => {
+        await input.fill("Keyboards");
+        await result.waitFor();
+        localResultSeen.resolve();
+      })(),
+    ]);
+    assert.equal(remote.status(), 200);
+    assert((await remote.json()).results.some(({ title }) => title === keyboardTitle));
+    assert.equal(await result.count(), 1);
+  } finally {
+    localResultSeen.resolve();
+    await page.unroute(baseURL + query, holdRemote);
+  }
+  await input.press("Enter");
+  await heading(page, keyboardTitle).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/p/page-keyboards-2026");
+}
+
+async function quickCapture(page, title, body) {
+  const sidebar = page.getByRole("complementary", { name: "Workspace navigation" });
+  await button(sidebar, "Quick Capture").click();
+  const dialog = page.getByRole("dialog", { name: "Quick Capture" });
+  await dialog.getByLabel("Title").fill(title);
+  await dialog.getByLabel("Note (optional)").fill(body);
+  assert.equal(await dialog.getByLabel("Save to").locator(":checked").textContent(), "1. Inbox");
+  await button(dialog, "Create note").click();
+  await heading(page, title).waitFor();
+}
+
+async function editMarkdown(page, text) {
+  await button(page, "Edit note").click();
+  const field = page.getByRole("textbox", { name: "Markdown", exact: true });
+  await field.fill(text);
+  await button(page, "Done editing").click();
+  await note(page).getByText(text, { exact: true }).waitFor();
+}
+
+// Read committed records without modifying the application's database or opening it after sign-out.
+async function waitForOfflineState(page, expected) {
+  await page.waitForFunction(async ({ present, absent, queued }) => {
+    const database = (await indexedDB.databases()).find(({ name }) => name === "notion-lite");
+    if (!database) return false;
+    return new Promise((resolve, reject) => {
+      const opening = indexedDB.open(database.name);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const transaction = db.transaction(["tree", "pages", "queue"]);
+        const tree = transaction.objectStore("tree").get("current");
+        const pages = transaction.objectStore("pages").getAllKeys();
+        const queue = transaction.objectStore("queue").getAllKeys();
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+        transaction.oncomplete = () => {
+          db.close();
+          const nodes = tree.result?.data.flatIndex ?? {};
+          resolve(!!nodes[present] && pages.result.includes(present) && !nodes[absent] &&
+            !pages.result.includes(absent) && queue.result.length === queued);
+        };
+      };
+    });
+  }, expected);
+}
+
+async function verifyCaptureAndOffline(page, allowNetworkError) {
+  const context = page.context();
+  const onlineTitle = "E2E online capture";
+  const offlineTitle = "E2E offline capture";
+  const onlineBody = "Captured while connected.";
+  const editedBody = "Edited the existing note while offline.";
+  const offlineBody = "Drafted offline and then edited before reconnecting.";
+  const [created] = await Promise.all([
+    waitForResponse(page, "POST", "/api/pages"), quickCapture(page, onlineTitle, onlineBody),
+  ]);
+  assert.equal(created.status(), 201);
+  const { id: onlineId } = await created.json();
+  await page.waitForURL((url) => remoteRoute.test(url.pathname) && url.pathname === `/p/${onlineId}`);
+  await saved(page);
+  assert.equal(await treeLink(page, onlineTitle).getAttribute("href"), `/p/${onlineId}`);
+  await page.reload();
+  await heading(page, onlineTitle).waitFor();
+  await note(page).getByText(onlineBody, { exact: true }).waitFor();
+  await saved(page);
+  assert.equal((await json(page.request, `/api/pages/${onlineId}`)).markdown, onlineBody);
+
+  await context.setOffline(true);
+  await page.locator(".topbar").getByText("Offline", { exact: true }).waitFor();
+  await editMarkdown(page, editedBody);
+  await queued(page, 1);
+  await quickCapture(page, offlineTitle, "Drafted offline.");
+  const localPath = new URL(page.url()).pathname;
+  assert.match(localPath, localRoute);
+  assert.equal(await treeLink(page, offlineTitle).getAttribute("href"), localPath);
+  await editMarkdown(page, offlineBody);
+  await queued(page, 2);
+  const localId = localPath.split("/").at(-1);
+  await waitForOfflineState(page, { present: localId, queued: 2 });
+
+  allowNetworkError("/api/auth/status", /^Failed to load resource: net::ERR_INTERNET_DISCONNECTED$/);
+  const [apiFailure, reload] = await Promise.all([
+    page.waitForEvent("requestfailed", (request) => request.url() === `${baseURL}/api/auth/status`),
+    page.reload(),
+  ]);
+  assert(reload?.fromServiceWorker(), "Offline deep link must load the app shell from the service worker");
+  assert.equal(apiFailure.failure()?.errorText, "net::ERR_INTERNET_DISCONNECTED", "Service worker must bypass the API");
+  assert.equal(new URL(page.url()).pathname, localPath);
+  assert.equal(await page.evaluate(() => navigator.onLine), false);
+  await heading(page, offlineTitle).waitFor();
+  await note(page).getByText(offlineBody, { exact: true }).waitFor();
+  await queued(page, 2);
+  assert.equal(await treeLink(page, offlineTitle).getAttribute("href"), localPath);
+
+  await context.setOffline(false);
+  await page.waitForURL((url) => remoteRoute.test(url.pathname) && url.pathname !== `/p/${onlineId}`);
+  await saved(page);
+  const remotePath = new URL(page.url()).pathname;
+  const remoteId = remotePath.split("/").at(-1);
+  await waitForOfflineState(page, { present: remoteId, absent: localId, queued: 0 });
+  await page.reload();
+  await heading(page, offlineTitle).waitFor();
+  await note(page).getByText(offlineBody, { exact: true }).waitFor();
+  await saved(page);
+  const tree = await json(page.request, "/api/tree");
+  const inbox = tree.sections.find(({ id }) => id === tree.inboxPageId);
+  for (const [title, id, markdown] of [[onlineTitle, onlineId, editedBody], [offlineTitle, remoteId, offlineBody]]) {
+    assert.deepEqual(inbox.children.filter((child) => child.title === title).map((child) => child.id), [id]);
+    const links = treeLink(page, title);
+    assert.equal(await links.count(), 1, `${title} should appear exactly once in the sidebar`);
+    assert.equal(await links.getAttribute("href"), `/p/${id}`);
+    assert.equal((await json(page.request, `/api/pages/${id}`)).markdown, markdown);
+  }
+  assert(!tree.flatIndex[localId], "The reconciled local ID must no longer appear in the server tree");
+  await openNote(page, onlineTitle);
+  await note(page).getByText(editedBody, { exact: true }).waitFor();
+}
+
+async function verifySignOut(page) {
+  await button(page, "Sign out").click();
+  const confirmation = page.getByRole("dialog", { name: "Sign out?" });
+  await button(confirmation, "Sign out").click();
+  await verifyLockScreen(page);
+  assert(!(await page.context().cookies()).some(({ name }) => name === "nl_session"), "Sign-out must clear the session cookie");
+  await page.waitForFunction(async () => !(await indexedDB.databases()).some(({ name }) => name === "notion-lite"));
+  assert.equal((await page.request.get("/api/tree")).status(), 401);
+}
+
+async function verify(browser, reportFailure) {
+  if (screenshots) await mkdir(screenshots, { recursive: true });
+  async function newPage(options) {
+    const context = await browser.newContext({ baseURL, ...options });
+    context.setDefaultTimeout(timeout);
+    const allowNetworkError = watchContext(context, reportFailure);
+    return { page: await context.newPage(), allowNetworkError };
+  }
+
+  const { page, allowNetworkError } = await newPage(desktop);
+  await verifyAuth(page, allowNetworkError);
+  await verifyPwa(page);
+  console.log("PASS AC-1 login and fail-closed checks, AC-9 manifest and service worker");
+  await verifyTree(page);
+  await verifyReading(page);
+  await page.evaluate(() => document.fonts.ready);
+  const reflections = await page.locator(".note-scroll").evaluate((element) => {
+    const viewport = element.getBoundingClientRect();
+    const content = [...element.querySelectorAll(".note-title, .note h3, .note figure")];
+    return {
+      top: element.scrollTop,
+      texts: content.slice(0, 2).map((item) => item.textContent.trim()),
+      fullyVisible: content.filter((item) => {
+        const bounds = item.getBoundingClientRect();
+        return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+      }).length,
+    };
+  });
+  assert.deepEqual(reflections, { top: 0, texts: ["Reflections", "A quieter review"], fullyVisible: 4 });
+  await capture(page, "desktop-light");
+  await verifyModalityAndTheme(page);
+  await openNote(page, "Career & Study");
+  await capture(page, "desktop-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await verifyTheme(page, "light");
+  console.log("PASS AC-8 theme, focus modality and reduced motion");
+
+  const { page: mobile } = await newPage(pixel7);
+  await mobile.goto("/");
+  await verifyLockScreen(mobile);
+  assert.equal((await unlock(mobile)).status(), 200);
+  await saved(mobile);
+  await verifyTheme(mobile, "light");
+  await button(mobile, "Open navigation").tap();
+  await verifyTree(mobile);
+  await navigation(mobile).evaluate((element) => { element.scrollTop = 0; });
+  await capture(mobile, "pixel7-drawer-light");
+  await closeNavigation(mobile).tap();
+  await verifyReading(mobile);
+  await verifyDrawer(mobile);
+  console.log("PASS AC-2 desktop/mobile tree, mobile drawer focus and scroll, AC-5 image recovery");
+  await openNote(mobile, "To Do");
+  await capture(mobile, "pixel7-note-light");
+
+  if (screenshots) {
+    const { page: darkMobile } = await newPage({ ...pixel7, colorScheme: "dark" });
+    await darkMobile.goto("/");
+    await verifyLockScreen(darkMobile);
+    await verifyTheme(darkMobile, "dark");
+    await capture(darkMobile, "pixel7-login-dark");
+    assert.equal((await unlock(darkMobile)).status(), 200);
+    await saved(darkMobile);
+    await button(darkMobile, "Open navigation").tap();
+    await button(navigation(darkMobile), "Expand 2. Private").tap();
+    await verifyImages(darkMobile);
+    await capture(darkMobile, "pixel7-note-dark");
+    await darkMobile.context().close();
+  }
+
+  await verifyFormatting(mobile);
+  await mobile.context().close();
+  await verifyCheckbox(page);
+  console.log("PASS AC-3 reading widths, mobile formatting and checkbox persistence");
+  await verifyPreservedCard(page, { title: "Career & Study", label: "Database", card: "Study & Reading Tracker", id: "page-career-study" });
+  await verifyPreservedCard(page, { title: "Creds", label: "Callout", card: "Use a password manager for actual secrets", id: "page-creds" });
+  await verifySubpageAndSearch(page);
+  console.log("PASS AC-4 minimal patches, preserved cards and subpage navigation, AC-7 search");
+  await verifyCaptureAndOffline(page, allowNetworkError);
+  console.log("PASS AC-6 online and offline capture, deep-link reload, reconciliation and persistence");
+  await verifySignOut(page);
+  console.log("PASS AC-1 sign-out clears the session and IndexedDB");
+}
+
+async function main() {
+  const server = launchPreview();
+  let browser;
+  try {
+    await server.ready();
+    browser = await chromium.launch({ executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
+    const faults = Promise.withResolvers();
+    await Promise.race([verify(browser, faults.reject), faults.promise]);
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      await server.stop();
+    }
+  }
+  console.log("PASS AC-1–AC-9 with zero uncaught page errors and zero unexpected console errors");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

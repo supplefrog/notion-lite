@@ -155,7 +155,7 @@ Zero browser DOM, Node, or Cloudflare runtime globals. Runs identically in brows
 | `src/lib/input-modality.ts` | Pointer vs keyboard focus modality manager (eliminates incidental mouse focus halos across buttons, selectors, and text inputs while preserving crisp keyboard focus rings) |
 | `src/components/Icons.tsx` | Lightweight inline SVG primitives + shared-geometry morphing state symbols |
 | `src/components/LockScreen.tsx` | Calm single-user passphrase unlock view (shows `demoHint` only when returned by backend in mock mode) |
-| `src/components/Sidebar.tsx` | Persistent slim desktop sidebar (`>= 900px`) & GPU-composited slide-over mobile drawer (`< 900px`) with collapsible tree, search, Quick Capture, theme toggle, sync status, sign-out |
+| `src/components/Sidebar.tsx` | Persistent slim desktop sidebar (`>= 900px`) & GPU-composited slide-over mobile drawer (`< 900px`) with collapsible tree, search, Quick Capture, theme toggle, sign-out |
 | `src/components/TopBar.tsx` | Minimal note header: mobile drawer button, parent context, sync pill, Edit/Read toggle, page overflow menu |
 | `src/components/NoteEditor.tsx` | Segmented note reader/editor: Markdown segments interleaved with preserved opaque block cards, interactive Read-mode checkboxes, conflict resolution bar |
 | `src/components/FormattingBar.tsx` | Virtual-keyboard-aware (`visualViewport`) mobile formatting bar with `>= 44px` touch targets and selection-preserving pointer handling |
@@ -862,12 +862,14 @@ export interface WorkspaceStore {
 - **Viewport Foundation:** Root `.app-shell` uses `height: 100dvh` (`height: 100vh` fallback), `overflow: hidden`, with scroll confined cleanly to `.sidebar-scroll` and `.note-scroll` (`overscroll-behavior: contain` so Android pull-to-refresh does not accidentally reload while scrolling notes).
 - **Mobile (`< 900px`, primary target `412×915`):**
   - **Top Bar (`52px` + `env(safe-area-inset-top)`):** Left: Menu/Drawer trigger (`44×44`) + truncated parent section breadcrumb; Right: subtle Sync dot/pill, compact Read/Edit pill switch, Overflow menu (`⋯` for Refresh, Copy Markdown, Delete).
-  - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Closed at `transform: translate3d(-100%, 0, 0)`, open at `transform: translate3d(0, 0, 0)`; scrim fades `opacity: 0 -> 1`. Supports left-edge/drawer horizontal swipe dismissal (single-finger tracked with clean `pointercancel` cleanup), backdrop tap, and `Escape`. Opening/closing preserves `.note-scroll`'s exact `scrollTop`.
-  - **Quick Capture (`+`):** Placed in the Sidebar header AND as a single unobtrusive floating `+` button (`52×52`, bottom-right above `env(safe-area-inset-bottom)`) visible **only** in Read mode (hidden in Edit mode so it never collides with typing or the formatting bar).
+  - **Slide-Over Navigation Drawer (`min(84vw, 312px)`):** Closed at `transform: translate3d(-100%, 0, 0)`, open at `transform: translate3d(0, 0, 0)`; scrim fades `opacity: 0 -> 1`. Supports left-edge/drawer horizontal swipe dismissal (single-finger tracked with clean `pointercancel` cleanup), backdrop tap, and `Escape`. Opening or closing the drawer and switching between Read and Edit on the same page preserve `.note-scroll`'s `scrollTop`. Switching to a different page resets it to `0`.
+  - **Quick Capture (`+`):** Available in the sidebar header and through a floating `+` button (`52×52`, bottom-right above `env(safe-area-inset-bottom)`). The floating button is visible in Read mode with the drawer closed. Opening the drawer fades and scales it out.
   - **Virtual-Keyboard Formatting Bar (`FormattingBar.tsx`):** Appears at the bottom edge in Edit mode. Subscribes to `window.visualViewport` (`resize` and `scroll`) to translate cleanly above the Android Chrome software keyboard (`transform: translate3d(0, -${keyboardOffset}px, 0)`). Horizontal scroll row with `44×44` actions (`H2`, `Bold`, `Italic`, `Code`, `Checklist`, `Bullet`, `Quote`, `Link`). Buttons call `e.preventDefault()` on `pointerdown`/`mousedown` so tapping a format action applies Markdown syntax around the current selection **without** blurring the textarea or collapsing the virtual keyboard!
 - **Desktop (`>= 900px`):**
   - Persistent slim left sidebar (`268px`, collapsible via `Ctrl/Cmd+\` or top-bar sidebar button) + fluid main reading/writing canvas (`max-width: 720px` centered).
   - Inline compact formatting strip directly beneath the note title in Edit mode.
+- **Sidebar:** Each row reserves the same leading disclosure slot, and each level indents by `16px`. The footer theme toggle shows `System`, `Light`, or `Dark` alongside the sun/moon icon. The top bar shows live sync status.
+- **Brand mark:** The lock screen and sidebar render the notebook as an inline SVG with theme colors and rounded corners. The PWA launcher icons use their existing assets.
 
 ### 8.4 90 Hz Motion, Icon Morphing & Pointer Focus Hygiene
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppMode, AuthStatusResponse, CreatePageRequest } from "../shared/types";
-import { Icon } from "./components/Icons";
+import { BrandMark, Icon } from "./components/Icons";
 import { LockScreen } from "./components/LockScreen";
 import { Modal } from "./components/Modal";
 import { NoteEditor } from "./components/NoteEditor";
@@ -43,7 +43,6 @@ export default function App() {
   const modalDrawer = mobile && mobileDrawer;
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const noteScroll = useRef<HTMLDivElement>(null);
-  const scrollPositions = useRef(new Map<string, number>());
   const previousPage = useRef<string | null>(null);
   const restoringDrawerFocus = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -65,7 +64,6 @@ export default function App() {
     setMobileDrawer(false);
     setToast("");
     setNotice(message);
-    scrollPositions.current.clear();
     previousPage.current = null;
     wipePending.current = workspace.reset().catch(() => {
       setNotice("Couldn’t fully clear offline storage. Close other Notion Lite tabs and try again.");
@@ -182,15 +180,11 @@ export default function App() {
 
   useLayoutEffect(() => {
     const id = state.activePageId;
-    if (previousPage.current === id) return;
     const before = previousPage.current;
+    if (before === id) return;
     previousPage.current = id;
-    if (before && id && workspace.isResolvedPage(before, id)) {
-      scrollPositions.current.set(id, scrollPositions.current.get(before) ?? 0);
-      scrollPositions.current.delete(before);
-      return;
-    }
-    if (noteScroll.current) noteScroll.current.scrollTop = id ? scrollPositions.current.get(id) ?? 0 : 0;
+    if (before && id && workspace.isResolvedPage(before, id)) return;
+    if (noteScroll.current) noteScroll.current.scrollTop = 0;
   }, [state.activePageId, workspace]);
 
   const navigate = useCallback((id: string | null, fromHistory = false) => {
@@ -257,7 +251,7 @@ export default function App() {
   }
 
   if (session === "checking") return <main className="startup" aria-busy="true" aria-label="Opening Notion Lite">
-    <img src="/icons/icon.svg" alt="" width="48" height="48" />
+    <BrandMark size={48} />
   </main>;
   if (session === "locked") return <LockScreen status={authStatus} notice={notice} onUnlock={(mode) => { void unlock(mode); }} />;
 
@@ -265,17 +259,13 @@ export default function App() {
     <Sidebar tree={tree} treeError={treeError} mobile={mobile} open={sidebarOpen} close={closeDrawer}
       activeId={activePageId} expanded={state.expanded} openPage={navigate}
       toggle={(id) => workspace.setExpanded(state.expanded.includes(id) ? state.expanded.filter((item) => item !== id) : [...state.expanded, id])}
-      search={() => openOverlay("search")} capture={() => openOverlay("capture")} signOut={() => openOverlay("signout")}
-      syncLabel={syncLabel} onRetry={retry} />
+      search={() => openOverlay("search")} capture={() => openOverlay("capture")} signOut={() => openOverlay("signout")} />
     <div className="workspace-main" inert={modalDrawer}>
       <TopBar toggleRef={sidebarToggle} mobile={mobile} sidebarOpen={sidebarOpen} onSidebar={toggleSidebar} breadcrumb={breadcrumb}
         syncLabel={syncLabel} onRetry={retry} hasPage={!!activePageId} editable={!!page} editing={editing}
         onToggleEdit={() => { if (editing) void workspace.saveNow(); setEditing(!editing); }}
         onRefresh={retry} onCopy={() => { void copy(); }} onArchive={() => openOverlay("archive")} />
-      <main className="note-scroll" ref={noteScroll} data-editing={editing}
-        onScroll={(event) => {
-          if (activePageId) scrollPositions.current.set(activePageId, event.currentTarget.scrollTop);
-        }}>
+      <main className="note-scroll" ref={noteScroll} data-editing={editing}>
         {state.storageLimited && <p className="storage-warning" role="status">Offline storage is unavailable. Keep this tab open until your changes sync.</p>}
         {page ? <>
           {pageError && <p className="note-message error" role="status">{pageError}</p>}
@@ -291,6 +281,7 @@ export default function App() {
         </section>}
       </main>
       {!editing && !!tree?.inboxPageId && <button className="capture-fab" type="button" aria-label="Quick Capture"
+        aria-hidden={modalDrawer || undefined} data-drawer-open={modalDrawer}
         title="Quick Capture" onClick={() => openOverlay("capture")}><Icon name="plus" /></button>}
     </div>
     {overlay === "capture" && tree && <QuickCaptureModal tree={tree} close={closeOverlay} onCreate={capture} />}
