@@ -134,7 +134,7 @@ async function unlock(page, passphrase = "demo") {
 }
 
 async function verifyLockScreen(page) {
-  await heading(page, "Notion Lite").waitFor();
+  await heading(page, "Twilight Notes").waitFor();
   await page.getByText("Local demo workspace — passphrase: demo", { exact: true }).waitFor();
 }
 

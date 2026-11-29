@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error The deploy entry point runs directly in Node as JavaScript.
-import { selectDeploymentsToPrune } from "../../scripts/deploy-pages.mjs";
+import { resolvePagesProject, selectDeploymentsToPrune } from "../../scripts/deploy-pages.mjs";
 
 const production = { Id: "new-production", Environment: "Production", Status: "just now" };
 const oldProduction = { Id: "old-production", Environment: "Production", Status: "2 days ago" };
@@ -31,5 +34,40 @@ describe("Pages deployment pruning", () => {
       expect(() => selectDeploymentsToPrune(rows, production.Id)).toThrow("confirmed Production");
     }
     expect(() => selectDeploymentsToPrune([{ id: production.Id }], production.Id)).toThrow("list format");
+  });
+});
+
+describe("Pages project resolution", () => {
+  it("resolves env PAGES_PROJECT > .deploy.local > wrangler.toml > default", () => {
+    const dir = mkdtempSync(join(tmpdir(), "notion-lite-project-"));
+    try {
+      expect(resolvePagesProject({ env: {}, rootDir: dir })).toEqual({
+        project: "notion-lite",
+        productionUrl: "https://notion-lite.pages.dev",
+      });
+
+      writeFileSync(join(dir, "wrangler.toml"), 'name = "from-wrangler"\n');
+      expect(resolvePagesProject({ env: {}, rootDir: dir })).toEqual({
+        project: "from-wrangler",
+        productionUrl: "https://from-wrangler.pages.dev",
+      });
+
+      writeFileSync(join(dir, ".deploy.local"), '# comment\nPAGES_PROJECT="from-local"\n');
+      expect(resolvePagesProject({ env: {}, rootDir: dir })).toEqual({
+        project: "from-local",
+        productionUrl: "https://from-local.pages.dev",
+      });
+
+      expect(resolvePagesProject({ env: { PAGES_PROJECT: "from-env" }, rootDir: dir })).toEqual({
+        project: "from-env",
+        productionUrl: "https://from-env.pages.dev",
+      });
+
+      expect(() => resolvePagesProject({ env: { PAGES_PROJECT: "Invalid_Name!" }, rootDir: dir })).toThrow(
+        "Invalid Cloudflare Pages project name",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

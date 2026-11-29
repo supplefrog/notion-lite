@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .dev.vars
+.deploy.local
 .env*
 !.env.example
 !.dev.vars.example

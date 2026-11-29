@@ -1,7 +1,7 @@
 {
-  "name": "Notion Lite",
-  "short_name": "Notion Lite",
-  "description": "Fast, minimal mobile-first Notion workspace.",
+  "name": "Twilight Notes",
+  "short_name": "Twilight",
+  "description": "Fast, minimal offline-first Markdown notes.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -130,7 +130,7 @@ export function Sidebar({ tree, treeError, mobile, open, close, search, capture,
       <header className="sidebar-header">
         {mobile && <button className="icon-button" type="button" aria-label="Close navigation" ref={closeButton}
           onClick={close}><MenuIcon open={open} /></button>}
-        <div className="workspace-name"><BrandMark size={24} /><strong>Notion Lite</strong></div>
+        <div className="workspace-name"><BrandMark size={24} /><strong>Twilight Notes</strong></div>
         <button className="icon-button capture-trigger" type="button" aria-label="Quick Capture" title="Quick Capture"
           disabled={!tree?.sections.length} onClick={capture}><Icon name="plus" /></button>
       </header>

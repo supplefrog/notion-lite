@@ -57,7 +57,7 @@ export function LockScreen({ status, onUnlock, notice }: {
   return <main className="lock-screen">
     <div className="lock-panel">
       <BrandMark size={48} />
-      <h1>Notion Lite</h1>
+      <h1>Twilight Notes</h1>
       {status?.configured === false && <p role="alert" className="error">The workspace server needs configuration before it can be unlocked.</p>}
       <form onSubmit={unlock}>
         <label htmlFor="passphrase">Workspace passphrase</label>

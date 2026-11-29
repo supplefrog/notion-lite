@@ -1,12 +1,38 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const project = "notion-lite";
-const productionUrl = "https://notion-lite.pages.dev";
 const cwd = fileURLToPath(new URL("..", import.meta.url));
+const projectPattern = /^[a-z0-9][a-z0-9-]{0,57}$/;
+
+function readDeployLocalProject(rootDir) {
+  const localFile = join(rootDir, ".deploy.local");
+  if (!existsSync(localFile)) return "";
+  for (const rawLine of readFileSync(localFile, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const match = /^PAGES_PROJECT\s*=\s*(.+)$/.exec(line);
+    if (match) return match[1].trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+  }
+  return "";
+}
+
+function readWranglerProject(rootDir) {
+  const wranglerFile = join(rootDir, "wrangler.toml");
+  if (!existsSync(wranglerFile)) return "";
+  const match = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync(wranglerFile, "utf8"));
+  return match ? match[1].trim() : "";
+}
+
+export function resolvePagesProject({ env = process.env, rootDir = cwd } = {}) {
+  const project = env.PAGES_PROJECT?.trim() || readDeployLocalProject(rootDir) || readWranglerProject(rootDir) || "notion-lite";
+  if (!projectPattern.test(project)) {
+    throw new Error(`Invalid Cloudflare Pages project name: "${project}".`);
+  }
+  return { project, productionUrl: `https://${project}.pages.dev` };
+}
 
 export function selectDeploymentsToPrune(deployments, productionId) {
   if (!Array.isArray(deployments) || deployments.some((row) =>
@@ -36,7 +62,7 @@ function runNode(cli, args, { capture = false, env = process.env } = {}) {
   return result.stdout;
 }
 
-function pruneDeployments(wrangler, productionId) {
+function pruneDeployments(wrangler, productionId, project) {
   const attempted = new Set();
   let keepId;
   let deleted = 0;
@@ -64,6 +90,7 @@ function pruneDeployments(wrangler, productionId) {
 function main() {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error("Run this script with npm run deploy:pages.");
+  const { project, productionUrl } = resolvePagesProject();
   const npx = join(dirname(npm), "npx-cli.js");
   const wrangler = (args, options) => runNode(npx, ["--no-install", "wrangler", ...args], options);
   runNode(npm, ["run", "build"]);
@@ -81,7 +108,7 @@ function main() {
       if (record?.pages_project !== project || record.environment !== "production" || !record.deployment_id) {
         throw new Error("Wrangler did not identify a new Production deployment.");
       }
-      pruneDeployments(wrangler, record.deployment_id);
+      pruneDeployments(wrangler, record.deployment_id, project);
     } catch (error) {
       console.warn(`Deployment pruning could not finish. ${error.message}`);
     }

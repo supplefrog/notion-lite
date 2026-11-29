@@ -54,21 +54,27 @@ npm install
 
 **Option A — Wrangler CLI:**
 
-1. Build and create/deploy the Pages project:
+1. Create your Cloudflare Pages project and set your production secrets (encrypted server-side by Cloudflare; never committed or bundled into client JS):
    ```bash
    npx wrangler login
-   npm run deploy:pages
-   ```
-2. Set your production secrets (encrypted server-side by Cloudflare; never committed or bundled into client JS):
-   ```bash
-   npx wrangler pages secret put NOTION_TOKEN --project-name notion-lite
-   npx wrangler pages secret put APP_PASSPHRASE --project-name notion-lite
-   npx wrangler pages secret put SESSION_SECRET --project-name notion-lite
+   npx wrangler pages project create <your-project> --production-branch main
+   npx wrangler pages secret put NOTION_TOKEN --project-name <your-project>
+   npx wrangler pages secret put APP_PASSPHRASE --project-name <your-project>
+   npx wrangler pages secret put SESSION_SECRET --project-name <your-project>
    ```
    *(Optional)* Set `NOTION_INBOX_PAGE_ID` to choose the **Inbox** shortcut destination. Quick Capture uses that page by default when no page is active.
-3. Re-run `npm run deploy:pages` once if deploying for the first time so the production bindings attach cleanly.
+2. Create a gitignored `.deploy.local` file at the repo root so deploys target a brand-neutral Cloudflare Pages subdomain instead of committing your personal URL:
+   ```env
+   PAGES_PROJECT=<your-project>
+   ```
+   *(Or pass `PAGES_PROJECT=<your-project>` in your environment; otherwise `deploy:pages` falls back to `name` in `wrangler.toml`.)*
+3. Build and deploy to Cloudflare Pages:
+   ```bash
+   npm run deploy:pages
+   ```
+   Re-run `npm run deploy:pages` once if deploying for the first time so the production bindings attach cleanly.
 
-`npm run deploy:pages` deploys the `main` branch and automatically prunes older Cloudflare Pages deployment snapshots once the new production deployment is confirmed. Always open and install Notion Lite from the [canonical production URL](https://notion-lite.pages.dev).
+`npm run deploy:pages` deploys the `main` branch and automatically prunes older Cloudflare Pages deployment snapshots once the new production deployment is confirmed. Always open and install the app from your canonical production URL (`https://<your-project>.pages.dev`).
 
 **Option B — Cloudflare Dashboard (GitHub):**
 
@@ -86,10 +92,10 @@ npm install
 
 ### 4. Install on Google Pixel 7 (Android Chrome)
 
-1. Open [https://notion-lite.pages.dev](https://notion-lite.pages.dev) in **Chrome on Android**.
+1. Open `https://<your-project>.pages.dev` in **Chrome on Android**.
 2. Unlock with your `APP_PASSPHRASE`.
 3. Tap Chrome's **`⋮` menu → Install app** (or the install prompt).
-4. Launch **Notion Lite** from your Pixel home screen—it opens borderless (`display: "standalone"`) in its own Android task card.
+4. Launch the app from your Pixel home screen—it opens borderless (`display: "standalone"`) in its own Android task card.
 
 ---
 

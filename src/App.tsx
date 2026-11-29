@@ -76,7 +76,7 @@ export default function App() {
     setNotice(message);
     previousPage.current = null;
     wipePending.current = workspace.reset().catch(() => {
-      setNotice("Couldn’t fully clear offline storage. Close other Notion Lite tabs and try again.");
+      setNotice("Couldn’t fully clear offline storage. Close other Twilight Notes tabs and try again.");
     });
     return wipePending.current;
   }, [workspace]);
@@ -350,7 +350,7 @@ export default function App() {
     }
   }
 
-  if (session === "checking") return <main className="startup" aria-busy="true" aria-label="Opening Notion Lite">
+  if (session === "checking") return <main className="startup" aria-busy="true" aria-label="Opening Twilight Notes">
     <BrandMark size={48} />
   </main>;
   if (session === "locked") return <LockScreen status={authStatus} notice={notice} onUnlock={(mode) => { void unlock(mode); }} />;
