@@ -374,10 +374,21 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .tree-branch[data-section="true"] > .tree-row .tree-title { font-weight: 670; }
 .tree-emoji { flex: 0 0 19px; text-align: center; }
 .tree-icon-img { width: 19px; height: 19px; flex: 0 0 19px; object-fit: contain; border-radius: 4px; }
+[data-hue="blue"] { --hue: var(--hue-blue); }
+[data-hue="green"] { --hue: var(--hue-green); }
+[data-hue="amber"] { --hue: var(--hue-amber); }
+[data-hue="rose"] { --hue: var(--hue-rose); }
 .tree-link .page-icon { color: var(--ink-secondary); }
 .page-icon-fill { fill: currentColor; fill-opacity: .14; }
 .page-icon-facet { fill: currentColor; fill-opacity: .23; }
 .tree-link[aria-current], .tree-link[aria-current] svg, .tree-row[data-current="true"] > .icon-button { color: var(--nav-current-ink); }
+:is(.tree-link, .search-results li) .page-icon[data-hue] { color: var(--hue); }
+.tree-icon-img[data-notion] { padding: 1px; box-sizing: border-box; border-radius: 0; }
+.tree-icon-img[data-notion="neutral"] { filter: var(--notion-glyph) var(--glass-etch-icon); }
+:is(.tree-link[aria-current], .search-results li[aria-selected="true"]) .tree-icon-img[data-notion="neutral"] {
+  filter: var(--notion-glyph-current) var(--glass-etch-icon);
+}
+.tree-icon-img[data-notion="color"] { filter: var(--notion-color) var(--glass-etch-icon); }
 .tree-actions { position: relative; flex: 0 0 var(--target); opacity: 0; pointer-events: none; }
 .tree-row:focus-within .tree-actions, .tree-actions:focus-visible { opacity: 1; pointer-events: auto; }
 .disclosure { position: relative; flex: 0 0 var(--disclosure-width, var(--target)); min-width: 0; }
@@ -516,6 +527,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   padding: 2px var(--space-1);
   overflow-wrap: anywhere;
 }
+.prose :not(pre) > code { color: var(--code-ink); }
 .prose pre {
   min-width: 0;
   max-width: 100%;
@@ -556,7 +568,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   transition: background-color var(--dur-micro), border-color var(--dur-micro), scale var(--dur-ui) var(--ease-settle);
 }
 .todo input:checked::before {
-  background: var(--action-fill);
+  background: var(--done-fill);
   border-color: transparent;
 }
 .todo-control svg {
@@ -595,6 +607,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 }
 .preserved-label, .preserved-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--ink-secondary); font-size: .75rem; }
 .preserved-label svg { width: 17px; height: 17px; }
+.preserved-label[data-hue] { color: var(--hue); }
 .preserved-footer { justify-content: space-between; }
 .preserved-footer a { display: inline-flex; align-items: center; min-height: var(--target); }
 .segments { display: grid; gap: var(--space-3); }

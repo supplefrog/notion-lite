@@ -251,6 +251,7 @@ async function verifyContrast(page, surface) {
       actual(`${dialog} .button:not(.primary)`, [...cards, hover]);
     }
     if (surface === "reader") {
+      check("Inline code", parse(token("--code-ink")), [canvas, parse(token("--bg-subtle"))]);
       actual(".note-title", [canvas]);
       actual(".prose li", [canvas]);
       actual(".preserved-label", cards);
@@ -269,6 +270,15 @@ async function verifyContrast(page, surface) {
       check("Checked task mark", parse(style(".todo input:checked + svg").stroke),
         [parse(style(".todo input:checked", "::before").backgroundColor)]);
     } else if (surface === "drawer") {
+      for (const hue of ["blue", "green", "amber", "rose"]) {
+        check(`--hue-${hue}`, parse(token(`--hue-${hue}`)), [...glass, ...glassHover, ...selection, ...cards, hover]);
+      }
+      const glyph = (name) => {
+        const value = Number(token(name).match(/invert\(([\d.]+)\)/)[1]) * 255;
+        return [value, value, value, 1];
+      };
+      check("Notion glyph", glyph("--notion-glyph"), [...glass, ...glassHover]);
+      check("Notion glyph current", glyph("--notion-glyph-current"), selection);
       actual(".workspace-name", glass);
       actual(".sidebar-search button", [...well(".sidebar-search button", glass), ...glassHover]);
       actual(".tree-link:not([aria-current])", [...glass, ...glassHover]);

@@ -4,28 +4,36 @@ export function BrandMark({ size }: { size: number }) {
   return <img className="brand-mark" width={size} height={size} src="/icons/icon.svg" alt="" />;
 }
 
+const NOTION_ICON = /^https:\/\/(?:www\.)?notion\.so\/icons\/[\w-]+_([a-z]+)\.svg(?:\?.*)?$/i;
+
 export function PageIcon({ title, icon, inbox, folder, expanded }: {
   title: string; icon: string | null; inbox: boolean; folder: boolean; expanded: boolean;
 }) {
   const [failed, setFailed] = useState<string>();
   if (icon) {
     if (!/^https?:\/\//i.test(icon)) return <span className="tree-emoji" aria-hidden="true">{icon}</span>;
-    if (failed !== icon) return <img key={icon} className="tree-icon-img" src={icon} width={19} height={19} alt=""
+    const tone = NOTION_ICON.exec(icon)?.[1];
+    const notion = tone ? (/^(gray|lightgray)$/i.test(tone) ? "neutral" : "color") : undefined;
+    if (failed !== icon) return <img key={icon} className="tree-icon-img" data-notion={notion} src={icon} width={19} height={19} alt=""
       loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(icon)} />;
   }
 
   let artwork: ReactNode;
+  let hue: "blue" | "green" | "amber" | undefined;
   if (inbox || /inbox/i.test(title)) {
+    hue = "blue";
     artwork = <>
       <path className="page-icon-fill" d="M3 12l3-7h12l3 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       <path d="M3 12h5l1.5 3h5l1.5-3h5M9 8h6" />
     </>;
   } else if (/private|vault|creds/i.test(title)) {
+    hue = "amber";
     artwork = <>
       <path className="page-icon-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       <path className="page-icon-facet" d="M8.5 12h7v4.5h-7zm1.5 0v-1.5a2 2 0 0 1 4 0V12m-2 2v.6" />
     </>;
   } else if (/public|cms|publish/i.test(title)) {
+    hue = "green";
     artwork = <>
       <path className="page-icon-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       <circle className="page-icon-facet" cx="12.5" cy="13" r="4" />
@@ -42,17 +50,27 @@ export function PageIcon({ title, icon, inbox, folder, expanded }: {
       <path d="M7 14h5" />
     </>;
   } else {
+    let detail: string;
+    if (/checklist|to do/i.test(title)) {
+      hue = "green";
+      detail = "m8 13 1 1 2-2m2 2h2m-7 3h7";
+    } else if (/\bcode\b|scripts/i.test(title)) {
+      hue = "blue";
+      detail = "m10 12-2 2 2 2m3-4 2 2-2 2";
+    } else if (/journal|diary/i.test(title)) {
+      hue = "amber";
+      detail = "M10 11v6m2-5h3m-3 3h2";
+    } else {
+      detail = "M8 12h7m-7 3.5h5";
+    }
     artwork = <>
       <path className="page-icon-fill" d="M7 3.5h6.5l4.5 4.5v10.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
       <path className="page-icon-facet" d="M13.5 3.5V7a1 1 0 0 0 1 1H18" />
-      {/checklist|to do/i.test(title) ? <path d="m8 13 1 1 2-2m2 2h2m-7 3h7" />
-        : /\bcode\b|scripts/i.test(title) ? <path d="m10 12-2 2 2 2m3-4 2 2-2 2" />
-          : /journal|diary/i.test(title) ? <path d="M10 11v6m2-5h3m-3 3h2" />
-            : <path d="M8 12h7m-7 3.5h5" />}
+      <path d={detail} />
     </>;
   }
 
-  return <svg className="page-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4"
+  return <svg className="page-icon" data-hue={hue} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{artwork}</svg>;
 }
 

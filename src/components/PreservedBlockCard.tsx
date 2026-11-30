@@ -1,12 +1,19 @@
+import type { ComponentProps } from "react";
 import type { OpaqueBlock } from "../../shared/types";
 import { Icon } from "./Icons";
 
+type PreservedType = {
+  label: string;
+  icon: ComponentProps<typeof Icon>["name"];
+  hue?: "amber" | "blue" | "rose";
+};
+
 const knownTypes = {
-  callout: { label: "Callout", icon: "callout" },
-  child_database: { label: "Database", icon: "database" },
+  callout: { label: "Callout", icon: "callout", hue: "amber" },
+  child_database: { label: "Database", icon: "database", hue: "blue" },
   child_page: { label: "Subpage", icon: "note" },
-  bookmark: { label: "Bookmark", icon: "bookmark" },
-} as const;
+  bookmark: { label: "Bookmark", icon: "bookmark", hue: "rose" },
+} as const satisfies Record<string, PreservedType>;
 
 export function webLink(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
@@ -21,14 +28,14 @@ export function webLink(value: string | null | undefined): string | undefined {
 export function PreservedBlockCard({ block, pageUrl, onOpenPage }: {
   block: OpaqueBlock; pageUrl: string | null; onOpenPage: (id: string) => void;
 }) {
-  const type = Object.hasOwn(knownTypes, block.notionType) ? knownTypes[block.notionType as keyof typeof knownTypes] : {
+  const type: PreservedType = Object.hasOwn(knownTypes, block.notionType) ? knownTypes[block.notionType as keyof typeof knownTypes] : {
     label: block.notionType.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()),
-    icon: "note" as const,
+    icon: "note",
   };
   const target = block.notionType === "child_page" ? block.targetPageId : null;
   const url = webLink(block.url || pageUrl);
   const details = <>
-    <div className="preserved-label"><Icon name={type.icon} /> {type.label}</div>
+    <div className="preserved-label" data-hue={type.hue}><Icon name={type.icon} /> {type.label}</div>
     {block.title && <strong>{block.title}</strong>}
     {block.summary && block.summary !== block.title && <span>{block.summary}</span>}
   </>;

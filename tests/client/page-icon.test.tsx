@@ -11,12 +11,31 @@ describe("PageIcon", () => {
     const icon = `${protocol}://example.com/icon.svg`;
     const { container } = render(<PageIcon {...page} icon={icon} />);
     const image = container.querySelector<HTMLImageElement>("img.tree-icon-img");
+    expect(image?.hasAttribute("data-notion")).toBe(false);
     expect(image?.getAttribute("src")).toBe(icon);
     expect(image?.getAttribute("alt")).toBe("");
     expect(image?.getAttribute("loading")).toBe("lazy");
     expect(image?.getAttribute("decoding")).toBe("async");
     expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect([image?.width, image?.height]).toEqual([19, 19]);
+  });
+
+  it.each([
+    ["save_gray", "neutral"], ["lock_lightgray", "neutral"], ["inbox_blue", "color"],
+    ["lock_orange", "color"], ["globe_green", "color"],
+  ])("classifies Notion icon %s as %s", (name, tone) => {
+    const { container } = render(<PageIcon {...page} icon={"https://www.notion.so/icons/" + name + ".svg?v=1"} />);
+    expect(container.querySelector("img")?.getAttribute("data-notion")).toBe(tone);
+  });
+
+  it.each([
+    ["Inbox", false, "blue"], ["Code snippets", false, "blue"],
+    ["Private", true, "amber"], ["Journal", false, "amber"],
+    ["Public", true, "green"], ["Checklist", false, "green"],
+    ["Research", false, null], ["Research", true, null],
+  ] as const)("renders the fallback for %s (folder: %s) with hue %s", (title, folder, hue) => {
+    const { container } = render(<PageIcon {...page} title={title} folder={folder} icon={null} />);
+    expect(container.querySelector("svg.page-icon")?.getAttribute("data-hue")).toBe(hue);
   });
 
   it("falls back after an expired image fails and loads a refreshed URL", () => {
