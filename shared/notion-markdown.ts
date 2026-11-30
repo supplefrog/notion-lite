@@ -410,6 +410,26 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+export function normalizeNotionIcon(value: unknown): string | null {
+  const icon = asRecord(value);
+  switch (icon?.type) {
+    case "emoji":
+      return asString(icon.emoji) ?? null;
+    case "file":
+    case "external":
+    case "custom_emoji":
+      return asString(asRecord(icon[icon.type])?.url) ?? null;
+    case "icon": {
+      const builtIn = asRecord(icon.icon);
+      const name = asString(builtIn?.name);
+      const color = asString(builtIn?.color) || "gray";
+      return name ? `https://www.notion.so/icons/${encodeURIComponent(name)}_${encodeURIComponent(color)}.svg` : null;
+    }
+    default:
+      return null;
+  }
+}
+
 function asString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
@@ -461,7 +481,6 @@ function asOpaqueBlock(
   content?: Record<string, unknown>,
 ): OpaqueBlock {
   const typeTitle = notionType.replace(/_/g, " ");
-  const icon = asRecord(content?.icon);
   const url = asString(content?.url) ?? asString(asRecord(content?.external)?.url)
     ?? asString(asRecord(content?.file)?.url) ?? null;
   const summary = plainText(normalizeNotionRichText(content?.rich_text ?? content?.caption))
@@ -473,8 +492,7 @@ function asOpaqueBlock(
     title: asString(content?.title) || asString(content?.name)
       || typeTitle.charAt(0).toUpperCase() + typeTitle.slice(1),
     summary: summary.length > 180 ? summary.slice(0, 179) + "…" : summary || undefined,
-    icon: asString(icon?.emoji) ?? asString(asRecord(icon?.external)?.url)
-      ?? asString(asRecord(icon?.file)?.url) ?? asString(asRecord(icon?.custom_emoji)?.url) ?? null,
+    icon: normalizeNotionIcon(content?.icon),
     url,
     targetPageId: notionType === "child_page" ? id : null,
     hasChildren,

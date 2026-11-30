@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { SearchResult, TreeResponse } from "../../shared/types";
 import { api } from "../lib/api";
-import { Icon } from "./Icons";
+import { Icon, PageIcon } from "./Icons";
 import { Modal, type ModalPresence } from "./Modal";
 
 const limit = 20;
@@ -52,6 +52,13 @@ export function SearchPalette({ tree, online, close, onOpen, ...presence }: Moda
     return results.slice(0, limit);
   }, [query, remote, online, tree]);
 
+  const folders = useMemo(() => {
+    const ids = new Set(tree?.sections.map(({ id }) => id));
+    for (const { parentId } of Object.values(tree?.flatIndex ?? {})) {
+      if (parentId) ids.add(parentId);
+    }
+    return ids;
+  }, [tree]);
   const highlighted = Math.min(selected, items.length - 1);
   useEffect(() => {
     if (highlighted >= 0) document.getElementById(`${id}-${highlighted}`)?.scrollIntoView?.({ block: "nearest" });
@@ -81,7 +88,8 @@ export function SearchPalette({ tree, online, close, onOpen, ...presence }: Moda
       {items.map((item, index) => <li key={item.id} id={`${id}-${index}`} role="option"
         aria-selected={index === highlighted} onPointerDown={(event) => event.preventDefault()}
         onClick={() => onOpen(item.id)}>
-        <Icon name="note" />
+        <PageIcon title={item.title} icon={item.icon} inbox={item.id === tree?.inboxPageId}
+          folder={folders.has(item.id)} expanded={false} />
         <span><strong>{item.title}</strong>
           {(item.pathTitles.length > 1 || item.snippet) && <small>{item.snippet || item.pathTitles.slice(0, -1).join(" / ")}</small>}
         </span>

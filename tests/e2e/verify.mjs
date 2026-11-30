@@ -212,7 +212,6 @@ async function verifyContrast(page, surface) {
     const canvas = parse(token("--bg-canvas"));
     const elevated = parse(token("--bg-elevated"));
     const hover = parse(token("--bg-hover"));
-    const subtle = parse(token("--bg-subtle"));
     // Read the etched grain's real alpha from the shipped SVG (inlined as a data URI or emitted as an asset).
     const grainSource = token("--glass-grain");
     const matrix = (svg) => svg.match(/type=["']matrix["'][^>]*values=["']([^"']+)["']/)?.[1];
@@ -227,9 +226,8 @@ async function verifyContrast(page, surface) {
     const worstBackdrop = parse(dark ? "#FFFFFF" : "#000000");
     const grain = [...worstBackdrop.slice(0, 3), grainAlpha];
     const glass = layer([grain], layer([parse(token("--glass-face"))], [worstBackdrop]));
-    const chrome = glass;
-    const sheet = glass;
-    const topbar = glass;
+    const glassHover = layer([parse(token("--hover-veil"))], glass);
+    const bareTopbarHover = layer([parse(token("--hover-veil"))], [canvas]);
     const cards = stops(token("--card-face"));
     const selection = layer(stops(token("--nav-selection")), glass);
     const thumb = [parse(token("--thumb-face"))];
@@ -243,12 +241,12 @@ async function verifyContrast(page, surface) {
       actual(selector, [...colors, ...hovered]);
     }
     function dialogChrome() {
-      actual(`${dialog} .dialog-header h2`, sheet);
-      actual(`${dialog} .dialog-header button`, [...sheet, hover]);
+      actual(`${dialog} .dialog-header h2`, glass);
+      actual(`${dialog} .dialog-header button`, [...glass, ...glassHover]);
     }
     function formControls() {
-      actual(`${dialog} label`, sheet);
-      actual(`${dialog} input`, well(`${dialog} input`, sheet));
+      actual(`${dialog} label`, glass);
+      actual(`${dialog} input`, well(`${dialog} input`, glass));
       action(`${dialog} .primary`);
       actual(`${dialog} .button:not(.primary)`, [...cards, hover]);
     }
@@ -256,13 +254,13 @@ async function verifyContrast(page, surface) {
       actual(".note-title", [canvas]);
       actual(".prose li", [canvas]);
       actual(".preserved-label", cards);
-      actual(".preserved-card", cards);
+      actual(".preserved-card", [...cards, hover]);
       actual(".preserved-footer", cards);
       actual(".prose pre code", cards);
-      actual(".sync-indicator", [canvas, ...topbar]);
-      actual(".breadcrumb", [canvas, ...topbar]);
-      actual(".topbar .icon-button", [canvas, hover, ...topbar]);
-      actual(".thumb-dock .dock-edit", [...chrome, hover]);
+      actual(".sync-indicator", [canvas, ...glass, ...bareTopbarHover, ...glassHover]);
+      actual(".breadcrumb", [canvas, ...glass]);
+      actual(".topbar .icon-button", [canvas, ...glass, ...bareTopbarHover, ...glassHover]);
+      actual(".thumb-dock .dock-edit", [...glass, ...glassHover]);
       action(".dock-capture");
       check("Prose links", parse(token("--accent-text")), [canvas, elevated]);
     } else if (surface === "tasks") {
@@ -272,45 +270,46 @@ async function verifyContrast(page, surface) {
         [parse(style(".todo input:checked", "::before").backgroundColor)]);
     } else if (surface === "drawer") {
       actual(".workspace-name", glass);
-      actual(".sidebar-search button", [...well(".sidebar-search button", glass), subtle]);
-      actual(".tree-link:not([aria-current])", [...glass, hover]);
-      actual(".tree-link:not([aria-current]) .page-icon", [...glass, hover]);
+      actual(".sidebar-search button", [...well(".sidebar-search button", glass), ...glassHover]);
+      actual(".tree-link:not([aria-current])", [...glass, ...glassHover]);
+      actual(".tree-link:not([aria-current]) .page-icon", [...glass, ...glassHover]);
       actual(".tree-link[aria-current]", selection);
       actual(".tree-link[aria-current] .page-icon", selection);
-      actual(".theme-toggle", [...glass, hover]);
-      actual(".sidebar-header .capture-trigger", [...glass, hover]);
-      actual(".sidebar-footer > button:last-child", [...glass, hover]);
+      actual(".theme-toggle", [...glass, ...glassHover]);
+      actual(".sidebar-header .capture-trigger", [...glass, ...glassHover]);
+      actual(".sidebar-footer > button:last-child", [...glass, ...glassHover]);
     } else if (surface === "capture") {
       dialogChrome();
       formControls();
-      actual(".capture-form label .muted", sheet);
-      actual(".capture-form input", well(".capture-form input", sheet), "::placeholder");
-      actual(".capture-form textarea", well(".capture-form textarea", sheet));
-      actual(".capture-form select", [...well(".capture-form select", sheet), hover]);
+      actual(".capture-form label .muted", glass);
+      actual(".capture-form input", well(".capture-form input", glass), "::placeholder");
+      actual(".capture-form textarea", well(".capture-form textarea", glass));
+      actual(".capture-form select", [...well(".capture-form select", glass), hover]);
       const chipFill = parse(style(".inbox-chip", "::before").backgroundColor);
-      actual(".inbox-chip", layer([chipFill], [...sheet, hover]));
+      actual(".inbox-chip", layer([chipFill], [...glass, ...glassHover]));
     } else if (surface === "actions") {
       dialogChrome();
-      actual(".action-page-title", sheet);
-      actual(".page-actions-list button", [...sheet, hover]);
-      actual(".page-actions-list .danger", [...sheet, hover]);
+      actual(".action-page-title", glass);
+      actual(".page-actions-list button", [...glass, ...glassHover]);
+      actual(".page-actions-list .danger", [...glass, ...glassHover]);
     } else if (surface === "rename") {
       dialogChrome();
       formControls();
     } else if (surface === "search") {
       dialogChrome();
-      actual(".search-field input", well(".search-field input", sheet), "::placeholder");
-      actual(".search-field > svg", well(".search-field input", sheet));
-      actual(".search-heading", sheet);
+      actual(".search-field input", well(".search-field input", glass), "::placeholder");
+      actual(".search-field > svg", well(".search-field input", glass));
+      actual(".search-heading", glass);
       actual(".search-results li[aria-selected='true'] strong", selection);
       actual(".search-results li[aria-selected='true'] small", selection);
-      actual(".search-results li[aria-selected='false'] small", [...sheet, hover]);
+      actual(".search-results li[aria-selected='false'] strong", [...glass, ...glassHover]);
+      actual(".search-results li[aria-selected='false'] small", [...glass, ...glassHover]);
     } else if (surface === "desktop") {
-      actual(".sidebar-search kbd", [...well(".sidebar-search button", glass), subtle]);
+      actual(".sidebar-search kbd", [...well(".sidebar-search button", glass), ...glassHover]);
       actual(".mode-track > span:nth-child(2)", thumb);
-      actual(".mode-track > span:nth-child(3)", [...well(".mode-track", [...topbar, canvas]), subtle]);
-      actual(".page-menu-items button", [...chrome, hover]);
-      actual(".page-menu-items .danger", [...chrome, hover]);
+      actual(".mode-track > span:nth-child(3)", [...well(".mode-track", [...glass, canvas]), ...glassHover, ...bareTopbarHover]);
+      actual(".page-menu-items button", [...glass, ...glassHover]);
+      actual(".page-menu-items .danger", [...glass, ...glassHover]);
     }
     return { failures, minimum };
   }, surface);
@@ -369,7 +368,7 @@ async function verifyGlassContrast(page) {
     await page.waitForFunction(() => document.querySelector(".mode-switch").getAnimations({ subtree: true }).length === 0);
     minimum[scheme] = Math.min(minimum[scheme], await verifyContrast(page, "desktop"));
   }
-  console.log(`PASS glass text contrast (light ${minimum.light.toFixed(2)}:1, dark ${minimum.dark.toFixed(2)}:1 minimum)`);
+  console.log(`PASS glass text contrast (light ${minimum.light}:1, dark ${minimum.dark}:1 minimum)`);
 }
 
 async function verifyIcon(page, { src, type, sizes }) {
@@ -435,7 +434,7 @@ async function verifyTree(page) {
     if (await expand.isVisible()) await expand.click();
     await treeLink(page, child).waitFor();
   }
-  const iconX = async (title) => (await treeLink(page, title).locator("svg").boundingBox()).x;
+  const iconX = async (title) => (await treeLink(page, title).locator(".page-icon, .tree-icon-img, .tree-emoji").boundingBox()).x;
   const parentX = await iconX("Buying Guides");
   assert.equal(await iconX("Archive Notes"), parentX, "Sibling note icons should align");
   assert.equal(await iconX(keyboardTitle), parentX + 16, "Child note icons should indent by 16px");
@@ -580,11 +579,15 @@ const corners = (locator) => locator.evaluate((element) => {
   return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius];
 });
 
-async function expectRadius(label, locator, expected = ["10px", "10px", "10px", "10px"]) {
-  assert.deepEqual(await corners(locator), expected, `${label} should use the shared 10px radius`);
+const innerCorners = Array(4).fill("12px");
+const shellCorners = Array(4).fill("18px");
+
+async function expectRadius(label, locator, expected = innerCorners) {
+  assert.deepEqual(await corners(locator), expected, `${label} should have corners ${expected.join(", ")}`);
 }
 
 async function verifyRadii(page) {
+  await expectRadius("Desktop sidebar", page.locator(".sidebar"), Array(4).fill("0px"));
   await openNote(page, "Tools");
   for (const [label, selector] of [
     ["Top bar buttons", ".topbar .icon-button"], ["Sidebar search", ".sidebar-search button"],
@@ -595,16 +598,56 @@ async function verifyRadii(page) {
   await openNote(page, "Protocols");
   await expectRadius("Preserved cards", note(page).locator(".preserved-card").first());
   await button(page, "Page options").click();
-  await expectRadius("Page menu", page.locator(".page-menu-items"));
+  await expectRadius("Page menu", page.locator(".page-menu-items"), shellCorners);
   await expectRadius("Page menu items", page.locator(".page-menu-items button").first());
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog", { name: "Search notes" });
   await search.waitFor();
-  await expectRadius("Dialogs", search);
+  await expectRadius("Dialogs", search, shellCorners);
   await expectRadius("Inputs", search.getByRole("combobox", { name: "Search notes" }));
+  await expectRadius("Search results", search.getByRole("option").first());
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "detached" });
+  await button(page, "Edit note").click();
+  await expectRadius("Desktop formatting bar", page.locator(".formatting-bar"), shellCorners);
+  await expectRadius("Formatting buttons", page.locator(".formatting-bar .icon-button").first());
+  await button(page, "Done editing").click();
+}
+
+async function verifyFrostedRows(hovered, selected) {
+  await hovered.hover();
+  const alphas = await hovered.evaluate(async (row) => {
+    await Promise.all(row.getAnimations().map(({ finished }) => finished));
+    const current = row.closest(".workspace-tree").querySelector('.tree-row[data-current="true"]');
+    return [row, current].map((element) => {
+      const paint = getComputedStyle(element).backgroundColor;
+      return Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(paint)?.[1]);
+    });
+  });
+  assert(alphas[0] > 0 && alphas[0] < alphas[1] && alphas[1] < 1,
+    `Hovered and selected rows should use distinct translucent fills (alpha ${alphas.join(", ")})`);
+  const { railEnd, badgeStart } = await selected.evaluate((row) => {
+    const rail = getComputedStyle(row, "::before");
+    const disclosure = getComputedStyle(row.querySelector("button.disclosure"), "::after");
+    return { railEnd: parseFloat(rail.left) + parseFloat(rail.width), badgeStart: parseFloat(disclosure.left) };
+  });
+  assert(railEnd < badgeStart, "The current rail should clear the hover badge");
+}
+
+async function verifyChromeEtch(page) {
+  const read = () => page.evaluate(() => ({
+    chrome: getComputedStyle(document.querySelector(".workspace-name")).textShadow,
+    chromeIcon: getComputedStyle(document.querySelector(".topbar .sidebar-toggle svg")).filter,
+    note: getComputedStyle(document.querySelector(".note-title")).textShadow,
+  }));
+  const etch = await read();
+  assert.notEqual(etch.chrome, "none", "Frosted text should have an etched edge");
+  assert.match(etch.chromeIcon, /drop-shadow/, "Frosted icons should have an etched edge");
+  assert.equal(etch.note, "none", "Note text should retain normal rendering");
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual(await read(), { chrome: "none", chromeIcon: "none", note: "none" });
+  await page.emulateMedia({ forcedColors: "none" });
 }
 
 async function verifyMenuIcon(page) {
@@ -695,14 +738,14 @@ async function verifyMobileScroll(page) {
   assert.equal(await page.locator(".note-scroll").evaluate((element) => element.scrollTop), 0);
   await drag(206, 700, 300);
   await settle(".note-scroll");
-  await expectRadius("Thumb dock", page.locator(".thumb-dock"));
+  await expectRadius("Thumb dock", page.locator(".thumb-dock"), shellCorners);
   await expectRadius("Thumb dock buttons", page.locator(".thumb-dock .icon-button").first());
 
   await button(page, "Open navigation").tap();
   await closeNavigation(page).waitFor();
   await page.waitForFunction(() => Math.abs(document.querySelector(".sidebar").getBoundingClientRect().x) < .1);
   const expanded = await expandAll(page);
-  await expectRadius("Mobile drawer", page.locator(".sidebar"), ["0px", "10px", "10px", "0px"]);
+  await expectRadius("Mobile drawer", page.locator(".sidebar"), ["0px", "18px", "18px", "0px"]);
   const geometry = await page.evaluate(() => {
     const tree = document.querySelector(".sidebar-scroll");
     tree.scrollTop = 0;
@@ -718,10 +761,10 @@ async function verifyMobileScroll(page) {
   await cdp.detach();
 }
 
-async function capture(page, name) {
+async function capture(page, name, clip) {
   if (!screenshots) return;
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: resolve(screenshots, `${name}.png`), animations: "disabled", scale: "device" });
+  await page.screenshot({ path: resolve(screenshots, `${name}.png`), animations: "disabled", scale: "device", clip });
 }
 
 async function verifyFormatting(page) {
@@ -933,8 +976,10 @@ async function verifyMobileMotion(page) {
   const sheet = page.getByRole("dialog", { name: "Quick Capture" });
   await sheet.waitFor();
   await page.waitForFunction(() => Math.abs(document.querySelector(".dialog[open]").getBoundingClientRect().bottom - innerHeight) < 1);
-  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), "10px");
-  assert.equal(await sheet.evaluate((element) => getComputedStyle(element).borderBottomLeftRadius), "0px");
+  await expectRadius("Mobile sheet", sheet, ["18px", "18px", "0px", "0px"]);
+  await expectRadius("Capture title", sheet.getByRole("textbox", { name: "Title" }));
+  await expectRadius("Capture Markdown", sheet.getByRole("textbox", { name: "Note (optional)" }));
+  await expectRadius("Capture destination", sheet.getByRole("combobox", { name: "Save to" }));
   await pointerFocus(sheet.getByRole("textbox", { name: "Title" }));
   await sheet.getByRole("combobox", { name: "Save to" }).dispatchEvent("pointerdown", { pointerType: "touch", bubbles: true });
   await sheet.getByRole("combobox", { name: "Save to" }).focus();
@@ -1409,16 +1454,42 @@ async function verify(browser, reportFailure) {
   });
   assert.deepEqual(reflections, { top: 0, texts: ["Reflections", "A quieter review"], visible: 4, firstImageFullyVisible: true });
   await capture(page, "desktop-light");
+  await verifyChromeEtch(page);
   await verifyRadii(page);
   await verifyMenuIcon(page);
   await verifyDesktopScroll(page);
-  console.log("PASS desktop scroll containment, unified 10px radius and menu icon morph");
+  console.log("PASS desktop scroll containment, 12px/18px radii and menu icon morph");
   await verifyModalityAndTheme(page);
   await openNote(page, "Career & Study");
+  await page.mouse.move(800, 400);
   await capture(page, "desktop-dark");
+  await openNote(page, "1. Inbox");
+  const collapseInbox = button(navigation(page), "Collapse 1. Inbox");
+  const inboxWasExpanded = await collapseInbox.isVisible();
+  if (inboxWasExpanded) await collapseInbox.click();
+  await navigation(page).evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations({ subtree: true }).map(({ finished }) => finished));
+    element.scrollTop = 0;
+  });
+  const selected = page.locator('.tree-row[data-current="true"]');
+  const hovered = page.locator('.tree-row:not([data-current="true"])')
+    .filter({ has: page.getByRole("link", { name: "2. Private", exact: true }) });
+  await verifyFrostedRows(hovered, selected);
+  if (screenshots) {
+    const drawerBox = await navigation(page).boundingBox();
+    const activeBox = await selected.boundingBox();
+    const hoverBox = await hovered.boundingBox();
+    assert(activeBox.y >= drawerBox.y, "The crop must show the full selected row");
+    await capture(page, "desktop-hover-vs-selected-source", {
+      x: 0, y: Math.floor(activeBox.y) - 7, width: Math.ceil(drawerBox.width),
+      height: Math.ceil(hoverBox.y + hoverBox.height - activeBox.y) + 14,
+    });
+  }
   await page.emulateMedia({ colorScheme: "light" });
   await verifyTheme(page, "light");
-  console.log("PASS AC-8 theme, focus modality and reduced motion");
+  await verifyFrostedRows(hovered, selected);
+  if (inboxWasExpanded) await button(navigation(page), "Expand 1. Inbox").click();
+  console.log("PASS AC-8 theme, focus and reduced motion, etched chrome and translucent row hover");
 
   const { page: mobile } = await newPage(pixel7);
   await mobile.goto("/");
@@ -1443,14 +1514,22 @@ async function verify(browser, reportFailure) {
     const { page: darkMobile } = await newPage({ ...pixel7, colorScheme: "dark" });
     await darkMobile.goto("/");
     await verifyLockScreen(darkMobile);
-    await verifyTheme(darkMobile, "dark");
     await capture(darkMobile, "pixel7-login-dark");
+    await verifyTheme(darkMobile, "dark");
     assert.equal((await unlock(darkMobile)).status(), 200);
     await saved(darkMobile);
     await button(darkMobile, "Open navigation").tap();
     await button(navigation(darkMobile), "Expand 2. Private").tap();
     await verifyImages(darkMobile);
+    await capture(darkMobile, "pixel-read-dark");
     await capture(darkMobile, "pixel7-note-dark");
+    await button(darkMobile, "Open navigation").tap();
+    await capture(darkMobile, "pixel-drawer-dark");
+    await closeNavigation(darkMobile).tap();
+    const dock = darkMobile.getByRole("group", { name: "Note shortcuts" });
+    await button(dock, "Quick Capture").tap();
+    await darkMobile.getByRole("dialog", { name: "Quick Capture" }).waitFor();
+    await capture(darkMobile, "pixel-capture-dark");
     await darkMobile.context().close();
   }
 

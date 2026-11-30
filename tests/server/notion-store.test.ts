@@ -87,6 +87,28 @@ describe("Notion adapter", () => {
     expect((await store.search("", 1)).results.map(({ id }) => id)).toEqual(["recent"]);
   });
 
+  it.each([
+    { icon: { type: "emoji", emoji: "📥" }, expected: "📥" },
+    { icon: { type: "icon", icon: { name: "inbox", color: "gray" } }, expected: "https://www.notion.so/icons/inbox_gray.svg" },
+    { icon: { type: "icon", icon: { name: "file/archive" } }, expected: "https://www.notion.so/icons/file%2Farchive_gray.svg" },
+    { icon: { type: "icon", icon: { name: "check mark", color: "light blue" } },
+      expected: "https://www.notion.so/icons/check%20mark_light%20blue.svg" },
+    { icon: { type: "icon", icon: {} }, expected: null },
+    { icon: { type: "external", external: { url: "https://example.com/icon.svg" } }, expected: "https://example.com/icon.svg" },
+    { icon: { type: "file", file: { url: "https://example.com/icon.png?expired=1", expiry_time: "2000-01-01T00:00:00Z" } },
+      expected: "https://example.com/icon.png?expired=1" },
+    { icon: { type: "custom_emoji", custom_emoji: { url: "https://example.com/emoji.png" } },
+      expected: "https://example.com/emoji.png" },
+  ])("maps $icon.type icons in navigation, search and page details ($expected)", async ({ icon, expected }) => {
+    const entry = { ...page("note"), icon };
+    sdk.search.mockResolvedValue(list([entry]));
+    sdk.retrievePage.mockResolvedValue(entry);
+    const store = new NotionStore("test-token");
+    expect((await store.getTree()).sections[0].icon).toBe(expected);
+    expect((await store.search("", 1)).results[0].icon).toBe(expected);
+    expect((await store.getPage("note")).icon).toBe(expected);
+  });
+
   it("reads page metadata and every block cursor and computes its ancestry", async () => {
     sdk.retrievePage.mockResolvedValueOnce(page("note", "Notes", { type: "page_id", page_id: "root" }))
       .mockResolvedValueOnce(page("root", "1. Inbox"));

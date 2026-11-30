@@ -5,7 +5,7 @@ import type {
 } from "@notionhq/client";
 import {
   chunkRichTextSpans, editableBlockToNotionCreatePayload, editableBlockToNotionUpdatePayload,
-  markdownToEditableBlocks, normalizeNotionRichText, notionBlocksToCanonical,
+  markdownToEditableBlocks, normalizeNotionIcon, normalizeNotionRichText, notionBlocksToCanonical,
 } from "../shared/notion-markdown";
 import type { CreatePageRequest, EditableBlock, PatchPageRequest, TreeFlatEntry } from "../shared/types";
 import {
@@ -28,15 +28,11 @@ function metadata(page: PageObjectResponse): PageMetadata {
     : parent.type === "block_id" ? parent.block_id
     : parent.type === "data_source_id" ? parent.data_source_id
     : parent.type === "database_id" ? parent.database_id : null;
-  const icon = page.icon;
-  const iconValue = icon?.type === "emoji" ? icon.emoji
-    : icon?.type === "file" ? icon.file.url
-    : icon?.type === "external" ? icon.external.url
-    : icon?.type === "custom_emoji" ? icon.custom_emoji.url : null;
   return {
     id: page.id,
     title: normalizedTitle(normalizeNotionRichText(title?.type === "title" ? title.title : []).map(({ text }) => text).join("")),
-    icon: iconValue, parentId, url: page.url ?? null, createdTime: page.created_time, lastEditedTime: page.last_edited_time,
+    icon: normalizeNotionIcon(page.icon), parentId, url: page.url ?? null,
+    createdTime: page.created_time, lastEditedTime: page.last_edited_time,
   };
 }
 

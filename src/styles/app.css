@@ -28,7 +28,6 @@ p { margin: 0; }
 .muted { color: var(--ink-secondary); }
 .error, .danger { color: var(--status-danger); }
 
-/* One corner radius everywhere; only tiny indicators keep their own geometry. */
 .button, .icon-button {
   display: inline-flex;
   justify-content: center;
@@ -192,9 +191,9 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   top: calc(100% + var(--space-1));
   display: grid;
   width: min(200px, 82vw);
-  padding: var(--space-1);
+  padding: 6px;
   border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
+  border-radius: var(--radius-shell);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
   transform-origin: top right;
@@ -226,8 +225,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   background: var(--bg-sidebar);
   border-inline-end: 1px solid var(--glass-edge);
-  border-start-end-radius: var(--radius);
-  border-end-end-radius: var(--radius);
+  border-start-end-radius: var(--radius-shell);
+  border-end-end-radius: var(--radius-shell);
   padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
   transform: translate3d(calc(-100% + 100% * var(--drawer-progress, 0)), 0, 0);
   transition: transform var(--dur-drawer) var(--ease-settle);
@@ -352,7 +351,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .tree-row[data-current="true"]::before {
   content: "";
   position: absolute;
-  inset: 11px auto 11px 1px;
+  inset: 12px auto 12px 3px;
   width: 3px;
   border-radius: 3px;
   background: var(--nav-rail);
@@ -374,6 +373,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .tree-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tree-branch[data-section="true"] > .tree-row .tree-title { font-weight: 670; }
 .tree-emoji { flex: 0 0 19px; text-align: center; }
+.tree-icon-img { width: 19px; height: 19px; flex: 0 0 19px; object-fit: contain; border-radius: 4px; }
 .tree-link .page-icon { color: var(--ink-secondary); }
 .page-icon-fill { fill: currentColor; fill-opacity: .14; }
 .page-icon-facet { fill: currentColor; fill-opacity: .23; }
@@ -383,14 +383,13 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 .disclosure { position: relative; flex: 0 0 var(--disclosure-width, var(--target)); min-width: 0; }
 .disclosure svg { width: 15px; height: 15px; transition: transform var(--dur-micro) var(--ease-out); }
 .disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
-/* Row buttons hover as a compact translucent badge inside the row instead of a full-height slab. */
 .tree-row > .icon-button { isolation: isolate; }
 .tree-row > .icon-button::after {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 9px 7px;
-  border-radius: calc(var(--radius) - 4px);
+  border-radius: calc(var(--radius) - 5px);
   background: transparent;
   pointer-events: none;
   transition: background-color var(--dur-micro);
@@ -492,6 +491,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: var(--radius);
   background: transparent;
 }
 .prose, .segments { max-width: var(--note-measure); margin: 0 auto; min-width: 0; }
@@ -608,6 +608,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   font: var(--type-body);
   padding: 0;
   border: 0;
+  border-radius: var(--radius);
   background: transparent;
   overflow-wrap: anywhere;
 }
@@ -704,7 +705,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   height: var(--dock-height);
   padding: 6px;
   border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
+  border-radius: var(--radius-shell);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
   transform: translate3d(-50%, 0, 0);
@@ -755,7 +756,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   max-width: none;
   max-height: min(88dvh, calc(100% - var(--safe-top) - var(--safe-bottom) - 24px));
   border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
+  border-radius: var(--radius-shell);
   color: var(--ink-primary);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
@@ -847,7 +848,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   touch-action: manipulation;
 }
 .search-results li[aria-selected="true"] { background: var(--nav-selection); }
-.search-results li span { min-width: 0; display: grid; font-size: .875rem; line-height: 1.4; }
+.search-results li > span:not(.tree-emoji) { min-width: 0; display: grid; font-size: .875rem; line-height: 1.4; }
 .search-results li small { color: var(--ink-secondary); }
 .search-results li[aria-selected="true"] small { color: var(--nav-current-ink); }
 .search-dialog p:last-child { font-size: .8125rem; }
@@ -861,7 +862,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
   padding: var(--space-2) var(--space-4);
   background: var(--bg-elevated);
   border: 1px solid var(--glass-edge);
-  border-radius: var(--radius);
+  border-radius: var(--radius-shell);
   box-shadow: var(--shadow-float);
   font-size: .875rem;
   pointer-events: none;
@@ -875,19 +876,20 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 
 @media (hover: hover) {
   .icon-button:not(:disabled, .dock-capture, .tree-row > .icon-button):hover, .page-menu-items button:not(:disabled):hover,
-  .tree-row:not([data-current="true"]):hover, .button:not(:disabled, .primary):hover,
-  .sync-indicator:is(button):hover, a.preserved-card:hover, .search-results li:not([aria-selected="true"]):hover,
+  .tree-row:not([data-current="true"]):hover, .sync-indicator:is(button):hover,
+  .search-results li:not([aria-selected="true"]):hover,
   .page-actions-list > :hover, .inbox-chip:hover {
-    background: var(--bg-hover);
+    background: var(--hover-veil);
   }
   .tree-row > .icon-button:not(:disabled):hover::after { background: var(--hover-veil); }
   :is(.primary, .dock-capture, .format-done):not(:disabled):hover {
     filter: brightness(1.06);
   }
   .mode-switch:not(:disabled):hover .mode-track, .sidebar-search button:hover {
-    background-color: var(--bg-subtle);
+    background-color: var(--hover-veil);
   }
   .tree-row:hover .tree-actions { opacity: 1; pointer-events: auto; }
+  .button:not(:disabled, .primary):hover, a.preserved-card:hover,
   .todo input:not(:disabled, :checked):hover::before, select:not(:disabled):hover {
     background-color: var(--bg-hover);
   }
@@ -901,6 +903,20 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
     background: var(--glass-grain), var(--glass-face);
     -webkit-backdrop-filter: var(--glass-optics);
     backdrop-filter: var(--glass-optics);
+  }
+  :where(.sidebar, .topbar, .thumb-dock, .page-menu-items, .dialog:not(.lightbox), .formatting-bar, .toast) {
+    --ink-secondary: var(--glass-ink-secondary);
+    --status-danger: var(--glass-ink-danger);
+    text-shadow: var(--glass-etch-text);
+  }
+  :where(.sidebar, .topbar, .thumb-dock, .page-menu-items, .dialog:not(.lightbox), .formatting-bar, .toast) svg {
+    filter: var(--glass-etch-icon);
+  }
+  :where(.sidebar, .topbar, .thumb-dock, .page-menu-items, .dialog:not(.lightbox), .formatting-bar, .toast)
+    :is(.primary, .dock-capture, .format-done, .tree-emoji, .brand-mark, .tree-icon-img,
+        :is(.primary, .dock-capture, .format-done) svg) {
+    text-shadow: none;
+    filter: none;
   }
 }
 
@@ -927,7 +943,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
     margin: 0;
     width: 100%;
     max-height: min(88dvh, calc(100dvh - var(--keyboard-offset, 0px) - var(--safe-top) - 12px));
-    border-radius: var(--radius) var(--radius) 0 0;
+    border-radius: var(--radius-shell) var(--radius-shell) 0 0;
     border-width: 1px 0 0;
   }
   .dialog:not(.lightbox) .dialog-inner {
@@ -981,8 +997,8 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 
   .sidebar-header { padding-inline: var(--space-4); }
   .workspace-tree { --disclosure-width: 28px; }
-  .workspace-tree .disclosure { padding-inline-start: 4px; }
-  .workspace-tree .disclosure::after { inset: 9px 1px 9px 5px; }
+  .workspace-tree .disclosure { padding-inline-start: 5px; }
+  .workspace-tree .disclosure::after { inset: 9px 2px 9px 7px; }
   .topbar { padding-inline: var(--space-4); gap: var(--space-2); }
   .breadcrumb { font-size: .875rem; }
   .sync-indicator { font-size: .75rem; }
@@ -994,9 +1010,9 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
     bottom: var(--space-3);
     width: fit-content;
     margin: 0 auto;
-    padding: var(--space-1);
+    padding: 6px;
     border: 1px solid var(--glass-edge);
-    border-radius: var(--radius);
+    border-radius: var(--radius-shell);
     box-shadow: var(--shadow-float);
   }
   .formatting-bar[data-active="false"], .format-done { display: none; }
@@ -1012,6 +1028,12 @@ input::placeholder, textarea::placeholder { color: var(--ink-secondary); opacity
 }
 
 @media (forced-colors: active) {
+  :where(.sidebar, .topbar, .thumb-dock, .page-menu-items, .dialog:not(.lightbox), .formatting-bar, .toast) {
+    text-shadow: none;
+  }
+  :where(.sidebar, .topbar, .thumb-dock, .page-menu-items, .dialog:not(.lightbox), .formatting-bar, .toast) svg {
+    filter: none;
+  }
   :focus-visible, [data-input-modality="pointer"] :focus, [data-input-modality="keyboard"] :is(input, textarea, select):focus {
     outline: 2px solid Highlight;
   }

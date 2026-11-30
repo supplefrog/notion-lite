@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 export function BrandMark({ size }: { size: number }) {
   return <img className="brand-mark" width={size} height={size} src="/icons/icon.svg" alt="" />;
@@ -7,7 +7,12 @@ export function BrandMark({ size }: { size: number }) {
 export function PageIcon({ title, icon, inbox, folder, expanded }: {
   title: string; icon: string | null; inbox: boolean; folder: boolean; expanded: boolean;
 }) {
-  if (icon && !/^https?:\/\//i.test(icon)) return <span className="tree-emoji" aria-hidden="true">{icon}</span>;
+  const [failed, setFailed] = useState<string>();
+  if (icon) {
+    if (!/^https?:\/\//i.test(icon)) return <span className="tree-emoji" aria-hidden="true">{icon}</span>;
+    if (failed !== icon) return <img key={icon} className="tree-icon-img" src={icon} width={19} height={19} alt=""
+      loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(icon)} />;
+  }
 
   let artwork: ReactNode;
   if (inbox || /inbox/i.test(title)) {
