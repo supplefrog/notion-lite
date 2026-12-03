@@ -146,6 +146,17 @@ export interface BlockPatchPlan {
   stats: Omit<PatchStats, "apiCalls">;
 }
 
+export type BlockDiffOperation =
+  | { op: "keep"; count: number }
+  | { op: "preserve"; blockId: string; blockType: string }
+  | { op: "update" | "delete"; step: number; blockId: string }
+  | { op: "create"; step: number; blockTypes: EditableBlockType[]; position: string };
+
+export interface BlockDiffSummary {
+  counts: Record<BlockDiffOperation["op"], number>;
+  operations: BlockDiffOperation[];
+}
+
 /* ---------- REST API DTOs ---------- */
 
 export interface HealthResponse {
@@ -260,6 +271,7 @@ export interface PatchPageRequest {
 export interface PatchPageResponse {
   page: PageDetailResponse;
   stats: PatchStats;
+  diff?: BlockDiffSummary;
 }
 
 export interface DeletePageResponse {
@@ -307,6 +319,7 @@ export type OfflineMutation =
       queueId: string; // "delete:<pageId>"
       kind: "delete_page";
       pageId: string;
+      title?: string;
       updatedAt: string;
       attempts: number;
       lastError?: string;

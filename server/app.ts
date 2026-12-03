@@ -124,7 +124,9 @@ export function createApp(options: CreateAppOptions = {}) {
   });
   app.get("/pages/:id", protect, async (c) => c.json(await c.var.store.getPage(c.req.param("id"))));
   app.post("/pages", protect, async (c) => c.json(await c.var.store.createPage(createInput(await readBody(c.req.raw))), 201));
-  app.patch("/pages/:id", protect, async (c) => c.json(await c.var.store.patchPage(c.req.param("id"), patchInput(await readBody(c.req.raw)))));
+  app.patch("/pages/:id", protect, async (c) => c.json(await c.var.store.patchPage(
+    c.req.param("id"), patchInput(await readBody(c.req.raw)), c.req.query("inspect") === "1",
+  )));
   app.delete("/pages/:id", protect, async (c) => c.json(await c.var.store.deletePage(c.req.param("id"))));
 
   app.get("/blocks/:blockId/image", protect, async (c) => {

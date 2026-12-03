@@ -2,6 +2,12 @@
 
 A fast, minimal, standalone PWA for reading, capturing, and editing your **Notion** notes on mobile (tuned for **Google Pixel 7 / 90 Hz Android Chrome**) and desktop, syncing directly with your real Notion workspace via Cloudflare Pages Functions (`$0/mo` Free tier).
 
+**[Try the Live Interactive Demo](https://supplefrog.github.io/notion-lite/)**
+
+Open a sample note, then use **Inspector** to simulate going offline. Edit the note or use **Quick Capture**, reopen the inspector to see the IndexedDB queue, and switch back online to watch the writes flush and explore their block diffs. **Reset Demo Workspace** restores the sample notes.
+
+The demo runs in browser memory. Reloading restores the sample workspace, and IndexedDB holds any writes still waiting to sync.
+
 ## What It Does
 
 - **Read, browse, search, capture, and edit.** Browse the page tree, search locally with `Ctrl/Cmd+K`, or use **Quick Capture (`+`)** to create a subpage of the active page. The **Inbox** chip switches the destination in one tap. Read mode supports interactive checkboxes, and the mobile Markdown toolbar stays above the keyboard.
@@ -33,7 +39,7 @@ npm install
   ```bash
   npm run dev
   ```
-  When `.dev.vars` is absent, local dev/preview starts in mock workspace mode with passphrase `demo`.
+  When `.dev.vars` is absent, local dev/preview starts in mock workspace mode with passphrase `demo`. Open `http://localhost:5173/?demo=1` to try the passphrase-free browser demo while the server is in mock mode.
 
 - **Local Mode with Your Real Notion Workspace:**
   Copy [`.dev.vars.example`](./.dev.vars.example) to `.dev.vars` (gitignored) and fill in your credentials:
@@ -107,5 +113,6 @@ Full technical details live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
 npm run typecheck    # Strict TypeScript check across client, shared, server, and functions
 npm test             # Vitest unit & integration suites (shared, server, client)
 npm run build        # Production Vite bundle -> dist/
+npm run build:demo   # Static GitHub Pages demo bundle -> dist/
 npm run test:e2e     # Playwright E2E acceptance check (requires local Chrome)
 ```

@@ -113,7 +113,7 @@ function TreeBranch({ node, inboxId, activeId, expanded, openPage, toggle, pageA
 
 export function Sidebar({ tree, treeError, mobile, open, close, search, capture, signOut, ...treeProps }:
   TreeProps & { tree: TreeResponse | null; treeError: string | null; mobile: boolean; open: boolean; close: () => void;
-    search: () => void; capture: () => void; signOut: () => void }) {
+    search: () => void; capture: () => void; signOut?: () => void }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const dark = useSyncExternalStore(subscribeToTheme, getResolvedTheme) === "dark";
   const preference = useSyncExternalStore(subscribeToTheme, getThemePreference);
@@ -150,7 +150,7 @@ export function Sidebar({ tree, treeError, mobile, open, close, search, capture,
           <ThemeIcon dark={dark} /><span>{themeLabels[preference]}</span>
           <span className="theme-track" aria-hidden="true"><span /></span>
         </button>
-        <button className="icon-button" type="button" aria-label="Sign out" title="Sign out" onClick={signOut}><Icon name="logout" /></button>
+        {signOut && <button className="icon-button" type="button" aria-label="Sign out" title="Sign out" onClick={signOut}><Icon name="logout" /></button>}
       </footer>
     </aside>
   </>;

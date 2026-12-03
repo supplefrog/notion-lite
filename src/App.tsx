@@ -8,14 +8,16 @@ import { PageActions, RenamePage } from "./components/PageActions";
 import { QuickCaptureModal } from "./components/QuickCaptureModal";
 import { SearchPalette } from "./components/SearchPalette";
 import { Sidebar } from "./components/Sidebar";
+import { SyncInspector } from "./components/SyncInspector";
 import { ThumbDock } from "./components/ThumbDock";
 import { Toast } from "./components/Toast";
 import { TopBar, type SyncLabel } from "./components/TopBar";
-import { advanceApiSession, api, setUnauthorizedHandler } from "./lib/api";
+import { advanceApiSession, api, hasInspectorFlag, isDemoMode, setUnauthorizedHandler, wantsLocalDemo } from "./lib/api";
 import { useDrawerSwipe } from "./lib/drawer-swipe";
-import { routePageId, WorkspaceSync } from "./lib/sync";
+import { routePageId, workspaceRoute, WorkspaceSync } from "./lib/sync";
+import { clearSyncLog } from "./lib/sync-log";
 
-type Overlay = "search" | "capture" | "page-actions" | "rename" | "archive" | "signout";
+type Overlay = "search" | "capture" | "page-actions" | "rename" | "archive" | "signout" | "inspector";
 type OverlayState = { kind: Overlay; closing: boolean; pageId?: string };
 
 function useMobileLayout() {
@@ -74,6 +76,7 @@ export default function App() {
     setMobileDrawer(false);
     setToast("");
     setNotice(message);
+    clearSyncLog();
     previousPage.current = null;
     wipePending.current = workspace.reset().catch(() => {
       setNotice("Couldn’t fully clear offline storage. Close other Twilight Notes tabs and try again.");
@@ -85,28 +88,37 @@ export default function App() {
     let alive = true;
     let expired = false;
     let channel: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel === "function") channel = new BroadcastChannel("notion-lite-session");
-    } catch {
-      // Per-tab session checks still apply in restricted browser contexts.
-    }
-    sessionChannel.current = channel;
-    if (channel) channel.onmessage = ({ data }) => {
-      if (data === "locked") {
-        expired = true;
-        void lock("This workspace was locked in another tab.");
+    function beginHydration(showCached = true) {
+      if (!alive || expired) return Promise.resolve(false);
+      try {
+        if (!isDemoMode() && typeof BroadcastChannel === "function") channel = new BroadcastChannel("notion-lite-session");
+      } catch {
+        // Per-tab session checks still apply in restricted browser contexts.
       }
-    };
+      sessionChannel.current = channel;
+      if (channel) channel.onmessage = ({ data }) => {
+        if (data === "locked") {
+          expired = true;
+          void lock("This workspace was locked in another tab.");
+        }
+      };
+      if (!showCached) return Promise.resolve(false);
+      return workspace.hydrateFromCache().then((cached) => {
+        if (alive && !expired && cached) setSession((value) => value === "checking" ? "open" : value);
+        return cached;
+      }).catch(() => false);
+    }
     setUnauthorizedHandler(() => {
       expired = true;
       void lock("Your session expired. Unlock to continue.", true);
     });
     const stop = workspace.listen();
-    const hydration = workspace.hydrateFromCache().then((cached) => {
-      if (alive && !expired && cached) setSession((value) => value === "checking" ? "open" : value);
-      return cached;
-    }).catch(() => false);
-    void api.authStatus().then(async (status) => {
+    const statusRequest = api.authStatus();
+    // Resolve the mock opt-in before opening an IndexedDB namespace.
+    const hydration = wantsLocalDemo()
+      ? statusRequest.then((status) => beginHydration(status.authenticated), () => beginHydration())
+      : beginHydration();
+    void statusRequest.then(async (status) => {
       if (!alive || expired) return;
       setAuthStatus(status);
       if (!status.authenticated) {
@@ -248,7 +260,7 @@ export default function App() {
         closeDrawer();
         return;
       }
-      if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+      if (event.defaultPrevented || event.isComposing || overlay?.kind === "inspector" || !(event.ctrlKey || event.metaKey)) return;
       switch (event.key.toLowerCase()) {
         case "k": event.preventDefault(); openOverlay("search"); break;
         case "n":
@@ -303,7 +315,7 @@ export default function App() {
     setSignOutError("");
     try {
       await api.logout();
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", workspaceRoute(null));
       await lock("", true);
     } catch {
       setSignOutError("Couldn’t sign out. Check your connection and try again.");
@@ -320,6 +332,8 @@ export default function App() {
   }
 
   const { page, activePageId, online, syncing, queued, tree, queueError, pageError, treeError, pageLoading } = state;
+  const demo = isDemoMode();
+  const showInspector = demo || hasInspectorFlag();
   const syncLabel: SyncLabel = !online ? (queued ? `Offline · ${queued} queued` : "Offline")
     : syncing ? "Syncing" : queueError || treeError || pageError ? "Retry"
       : !tree ? "Syncing" : queued ? "Changes queued" : "Saved";
@@ -359,11 +373,12 @@ export default function App() {
     <Sidebar tree={tree} treeError={treeError} mobile={mobile} open={sidebarOpen} close={closeDrawer}
       activeId={activePageId} expanded={state.expanded} openPage={navigate}
       toggle={(id) => workspace.setExpanded(state.expanded.includes(id) ? state.expanded.filter((item) => item !== id) : [...state.expanded, id])}
-      search={() => openOverlay("search")} capture={openCapture} signOut={() => openOverlay("signout")} pageActions={openPageActions} />
+      search={() => openOverlay("search")} capture={openCapture}
+      signOut={demo ? undefined : () => openOverlay("signout")} pageActions={openPageActions} />
     <div className="workspace-main" inert={modalDrawer} aria-hidden={modalDrawer || undefined}>
       <TopBar toggleRef={sidebarToggle} mobile={mobile} sidebarOpen={sidebarOpen} onSidebar={toggleSidebar} breadcrumb={breadcrumb}
         syncLabel={syncLabel} onRetry={retry} hasPage={!!activePageId} editable={!!page} editing={editing} scrolled={scrolled}
-        onToggleEdit={toggleEditing}
+        onToggleEdit={toggleEditing} onInspector={showInspector ? () => openOverlay("inspector") : undefined}
         onRefresh={retry} onCopy={() => { if (page) void copy(page.id); }} onArchive={openArchive} />
       <main className="note-scroll" ref={noteScroll} data-editing={editing}
         onScroll={(event) => handleScroll(event.currentTarget)}>
@@ -390,6 +405,11 @@ export default function App() {
       initialParentId={targetId} activePageId={activePageId} resolveParentId={workspace.resolvePageId}
       close={closeOverlay} onCreate={capture} {...presence} />}
     {overlay?.kind === "search" && <SearchPalette tree={tree} online={online} close={closeOverlay} onOpen={navigate} {...presence} />}
+    {overlay?.kind === "inspector" && <SyncInspector workspace={workspace} state={state} demo={demo}
+      close={closeOverlay} {...presence} onReset={async () => {
+        setEditing(false);
+        await workspace.resetDemoWorkspace();
+      }} />}
     {overlay?.kind === "page-actions" && targetPage && <PageActions key={overlay.pageId} page={targetPage}
       close={closeOverlay} {...presence}
       onSubpage={() => openOverlay("capture", targetPage.id)}

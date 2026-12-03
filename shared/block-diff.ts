@@ -1,5 +1,5 @@
 import { mergeRichTextSpans, normalizeNotionCodeLanguage } from "./notion-markdown";
-import type { BlockPatchOp, BlockPatchPlan, CanonicalBlock, EditableBlock, OpaqueBlock, RichTextSpan } from "./types";
+import type { BlockDiffSummary, BlockPatchOp, BlockPatchPlan, CanonicalBlock, EditableBlock, OpaqueBlock, RichTextSpan } from "./types";
 
 function richTextKey(spans: RichTextSpan[]) {
   return mergeRichTextSpans(spans).map(({ text, href, annotations }) => [
@@ -206,4 +206,24 @@ export function planBlockPatch(baseBlocks: CanonicalBlock[], targetBlocks: Canon
     }
   }
   return { ops: ops.concat(deletes), stats };
+}
+
+export function summarizeBlockPatch(plan: BlockPatchPlan, baseBlocks: CanonicalBlock[]): BlockDiffSummary {
+  const { unchanged, updated, inserted, deleted, preservedOpaque } = plan.stats;
+  const operations: BlockDiffSummary["operations"] = [];
+  if (unchanged) operations.push({ op: "keep", count: unchanged });
+  for (const block of baseBlocks) {
+    if (block.kind === "opaque") operations.push({ op: "preserve", blockId: block.id, blockType: block.notionType });
+  }
+  for (const [index, op] of plan.ops.entries()) {
+    const step = index + 1;
+    if (op.op === "insert") {
+      const position = op.afterOpIndex !== undefined ? `After operation ${op.afterOpIndex + 1}`
+        : op.afterBlockId ? `After ${op.afterBlockId}` : op.useEndIfEmpty ? "At end" : "At start";
+      operations.push({ op: "create", step, blockTypes: op.blocks.map((block) => block.type), position });
+    } else {
+      operations.push({ op: op.op, step, blockId: op.blockId });
+    }
+  }
+  return { counts: { keep: unchanged, update: updated, create: inserted, delete: deleted, preserve: preservedOpaque }, operations };
 }

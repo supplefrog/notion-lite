@@ -1,21 +1,33 @@
 import { canonicalBlocksToMarkdown, canonicalBlocksToSegments, markdownToCanonicalBlocks, segmentsToCanonicalBlocks } from "../../shared/notion-markdown";
 import type { AppMode, CachedPageRecord, CreatePageRequest, DocumentSegment, OfflineMutation, PageDetailResponse, TreeResponse } from "../../shared/types";
-import { api, ApiError } from "./api";
-import { clearOfflineStorage, getAllOffline, getOffline, waitForOfflineWrites, writeOffline, type OfflineChange } from "./db";
+import { api, ApiError, hasInspectorFlag, isDemoMode, isStaticDemo } from "./api";
+import { demoOfflineStorage, privateOfflineStorage, type OfflineChange } from "./db";
 import { descendants, removeTreePages, renameTreePage, updateTreePage } from "./tree";
 
 type PatchMutation = Extract<OfflineMutation, { kind: "patch_page" }>;
 type CreateMutation = Extract<OfflineMutation, { kind: "create_page" }>;
 type PageEdit = Partial<Pick<CachedPageRecord, "title" | "segments" | "blocks">>;
 
-interface WorkspaceSnapshot {
+interface QueueEntry {
+  queueId: string;
+  kind: OfflineMutation["kind"];
+  pageId: string;
+  title?: string;
+  status: "Pending" | "Sending" | "Failed";
+  error?: string;
+}
+
+export interface WorkspaceSnapshot {
   tree: TreeResponse | null;
   activePageId: string | null;
   page: CachedPageRecord | null;
   conflict: boolean;
   online: boolean;
+  simulatedOffline: boolean;
   syncing: boolean;
   queued: number;
+  queue: readonly QueueEntry[];
+  cachedPageCount: number;
   queueError: boolean;
   storageLimited: boolean;
   treeError: string | null;
@@ -26,10 +38,15 @@ interface WorkspaceSnapshot {
 
 const editDelay = 700;
 const now = () => new Date().toISOString();
-const route = (id: string | null) => id ? "/p/" + encodeURIComponent(id) : "/";
+export function workspaceRoute(id: string | null) {
+  const path = id ? "/p/" + encodeURIComponent(id) : "/";
+  if (isStaticDemo()) return "#" + path;
+  return path + (isDemoMode() || hasInspectorFlag() ? window.location.search : "");
+}
 
 export function routePageId(): string | null {
-  const match = window.location.pathname.match(/^\/p\/([^/]+)\/?$/);
+  const path = isStaticDemo() ? window.location.hash.slice(1) : window.location.pathname;
+  const match = path.match(/^\/p\/([^/]+)\/?$/);
   try {
     return match ? decodeURIComponent(match[1]) : null;
   } catch {
@@ -61,6 +78,7 @@ function patchMutation(page: CachedPageRecord, base: PageDetailResponse): PatchM
 export class WorkspaceSync {
   private tree: TreeResponse | null = null;
   private pages = new Map<string, CachedPageRecord>();
+  private cachedPageIds = new Set<string>();
   private queue = new Map<string, OfflineMutation>();
   private aliases = new Map<string, string>();
   private subscribers = new Set<() => void>();
@@ -68,7 +86,8 @@ export class WorkspaceSync {
   private expanded: string[] = [];
   private expandedInitialized = false;
   private connected = false;
-  private online = navigator.onLine;
+  private networkOnline = navigator.onLine;
+  private simulatedOffline = false;
   private storageLimited = false;
   private treeError: string | null = null;
   private pageError: string | null = null;
@@ -81,13 +100,24 @@ export class WorkspaceSync {
   private sending?: OfflineMutation;
   private snapshot = this.readSnapshot();
 
+  private get online() { return this.networkOnline && !this.simulatedOffline; }
+  private get storage() { return isDemoMode() ? demoOfflineStorage : privateOfflineStorage; }
+
   private readSnapshot(): WorkspaceSnapshot {
     const id = this.activePageId;
+    const queue = [...this.queue.values()].map((entry): QueueEntry => {
+      const pageId = entry.kind === "create_page" ? entry.localId : entry.pageId;
+      return {
+        queueId: entry.queueId, kind: entry.kind, pageId, title: entry.title ?? this.tree?.flatIndex[pageId]?.title,
+        status: this.sending?.queueId === entry.queueId ? "Sending" : entry.lastError ? "Failed" : "Pending",
+        error: entry.lastError,
+      };
+    });
     return {
       tree: this.tree, activePageId: id, page: id ? this.pages.get(id) ?? null : null,
       conflict: !!id && this.queue.get("patch:" + id)?.lastError === "CONFLICT",
-      online: this.online, syncing: !!this.flushInFlight, queued: this.queue.size,
-      queueError: [...this.queue.values()].some(({ lastError }) => !!lastError),
+      online: this.online, simulatedOffline: this.simulatedOffline, syncing: !!this.flushInFlight, queued: queue.length,
+      queue, cachedPageCount: this.cachedPageIds.size, queueError: queue.some(({ error }) => !!error),
       storageLimited: this.storageLimited, treeError: this.treeError, pageError: this.pageError,
       pageLoading: this.pageLoading, expanded: this.expanded,
     };
@@ -113,7 +143,12 @@ export class WorkspaceSync {
 
   private persist(changes: OfflineChange[]) {
     const epoch = this.epoch;
-    return writeOffline(changes).then((stored) => {
+    for (const change of changes) {
+      if (change.store !== "pages") continue;
+      if ("remove" in change) this.cachedPageIds.delete(change.remove);
+      else this.cachedPageIds.add(change.value.id);
+    }
+    return this.storage.writeOffline(changes).then((stored) => {
       if (epoch === this.epoch && !stored && !this.storageLimited) {
         this.storageLimited = true;
         this.publish();
@@ -142,18 +177,21 @@ export class WorkspaceSync {
 
   async hydrateFromCache(id = routePageId()): Promise<boolean> {
     const epoch = this.epoch;
+    const { getOffline, getAllOffline, getOfflinePageIds } = this.storage;
     const pageId = id ? Promise.resolve(id) : getOffline("meta", "activePageId").then((record) =>
       typeof record?.value === "string" ? record.value : null,
     );
-    const [tree, queue, expanded, activeId, page] = await Promise.all([
+    const [tree, queue, expanded, activeId, page, cachedPageIds] = await Promise.all([
       getOffline("tree", "current"), getAllOffline("queue"), getOffline("meta", "expandedSectionIds"), pageId,
       pageId.then((cachedId) => cachedId ? getOffline("pages", cachedId) : undefined),
+      getOfflinePageIds(),
     ]);
     if (epoch !== this.epoch) return false;
     this.tree = tree?.data ?? null;
     this.queue = new Map(queue.map((entry) => [entry.queueId, entry]));
+    this.cachedPageIds = new Set(cachedPageIds);
     this.activePageId = activeId;
-    if (!id && activeId) window.history.replaceState(window.history.state, "", route(activeId));
+    if (!id && activeId) window.history.replaceState(window.history.state, "", workspaceRoute(activeId));
     if (page) this.pages.set(page.id, this.withPendingRename(page));
     if (Array.isArray(expanded?.value)) {
       this.expanded = expanded.value.filter((value): value is string => typeof value === "string");
@@ -195,21 +233,34 @@ export class WorkspaceSync {
 
   async connect(online = navigator.onLine, mode?: AppMode) {
     this.connected = true;
-    this.online = online;
+    this.networkOnline = online;
     this.publish();
     if (mode) void this.persist([{ store: "meta", value: { key: "lastMode", value: mode } }]);
-    if (online) await this.retry();
+    if (this.online) await this.retry();
+  }
+
+  async setSimulatedOffline(offline: boolean) {
+    if (offline === this.simulatedOffline) return;
+    this.simulatedOffline = offline;
+    if (offline) this.publish();
+    else {
+      this.networkOnline = navigator.onLine;
+      this.publish();
+      await this.retry();
+    }
   }
 
   listen() {
     const offline = () => {
-      this.online = false;
+      this.networkOnline = false;
       this.publish();
     };
     const online = () => {
-      this.online = true;
-      this.publish();
-      void this.retry();
+      this.networkOnline = true;
+      if (!this.simulatedOffline) {
+        this.publish();
+        void this.retry();
+      }
     };
     const visible = () => {
       if (document.visibilityState === "visible" && navigator.onLine && this.connected) online();
@@ -232,17 +283,29 @@ export class WorkspaceSync {
     this.activePageId = null;
     this.tree = null;
     this.pages.clear();
+    this.cachedPageIds.clear();
     this.queue.clear();
     this.aliases.clear();
     this.expanded = [];
     this.expandedInitialized = false;
     this.storageLimited = false;
+    this.simulatedOffline = false;
     this.treeError = this.pageError = null;
     this.pageLoading = false;
     this.flushInFlight = undefined;
     this.sending = undefined;
     this.publish();
-    await clearOfflineStorage();
+    await this.storage.clearOfflineStorage();
+  }
+
+  async resetDemoWorkspace() {
+    if (!isDemoMode()) return;
+    const { resetDemoStore } = await import("./demo-api");
+    const cleared = this.reset();
+    resetDemoStore();
+    await cleared;
+    await this.openPage(null, "replace", false);
+    await this.connect(navigator.onLine, "mock");
   }
 
   async refreshTree() {
@@ -259,7 +322,7 @@ export class WorkspaceSync {
           tree = renameTreePage(tree, mutation.pageId, mutation.title, mutation.updatedAt);
         } else {
           const id = mutation.kind === "create_page" ? mutation.localId : mutation.pageId;
-          const page = this.pages.get(id) ?? await getOffline("pages", id);
+          const page = this.pages.get(id) ?? await this.storage.getOffline("pages", id);
           if (epoch !== this.epoch || request !== this.treeRequest) return;
           if (page && this.queue.get(mutation.queueId) === mutation && (mutation.kind === "create_page" || tree.flatIndex[id])) {
             tree = updateTreePage(tree, { ...page, title: mutation.title });
@@ -286,8 +349,9 @@ export class WorkspaceSync {
     if (flushPrevious && pageId !== this.activePageId) void this.saveNow();
     const selection = ++this.selection;
     const epoch = this.epoch;
-    const desiredRoute = route(pageId);
-    if (desiredRoute !== window.location.pathname) {
+    const desiredRoute = workspaceRoute(pageId);
+    const currentRoute = isStaticDemo() ? window.location.hash : window.location.pathname + window.location.search;
+    if (desiredRoute !== currentRoute) {
       if (history === "push") window.history.pushState(null, "", desiredRoute);
       else if (history === "replace" || (pageId && pageId !== id)) {
         window.history.replaceState(window.history.state, "", desiredRoute);
@@ -302,7 +366,7 @@ export class WorkspaceSync {
     if (!pageId) return;
 
     if (!this.pages.has(pageId)) {
-      const cached = await getOffline("pages", pageId);
+      const cached = await this.storage.getOffline("pages", pageId);
       if (epoch !== this.epoch || selection !== this.selection) return;
       if (cached && !this.pages.has(pageId)) this.pages.set(pageId, this.withPendingRename(cached));
       this.pageLoading = !this.pages.has(pageId);
@@ -407,7 +471,7 @@ export class WorkspaceSync {
   async pageMarkdown(id: string): Promise<string> {
     id = this.aliases.get(id) ?? id;
     const epoch = this.epoch;
-    const cached = this.pages.get(id) ?? await getOffline("pages", id);
+    const cached = this.pages.get(id) ?? await this.storage.getOffline("pages", id);
     if (epoch !== this.epoch || this.queue.has("delete:" + id)) throw new Error("This page is no longer available.");
     const current = this.pages.get(id) ?? cached;
     if (current) return current.markdown;
@@ -449,7 +513,8 @@ export class WorkspaceSync {
 
   async deletePage(id: string) {
     id = this.aliases.get(id) ?? id;
-    const parentId = this.tree?.flatIndex[id]?.parentId;
+    const entry = this.tree?.flatIndex[id];
+    const parentId = entry?.parentId;
     const subtree = descendants(this.tree, id);
     const changes: OfflineChange[] = [];
     for (const child of subtree) {
@@ -461,7 +526,7 @@ export class WorkspaceSync {
     }
     if (!id.startsWith("local-")) {
       changes.push(this.putMutation({
-        queueId: "delete:" + id, kind: "delete_page", pageId: id, updatedAt: now(), attempts: 0,
+        queueId: "delete:" + id, kind: "delete_page", pageId: id, title: entry?.title, updatedAt: now(), attempts: 0,
       }));
     }
     ++this.treeRequest;
@@ -492,7 +557,7 @@ export class WorkspaceSync {
 
   async retry() {
     if (!this.connected) return;
-    this.online = navigator.onLine;
+    this.networkOnline = navigator.onLine;
     this.publish();
     if (!this.online) return;
     const epoch = this.epoch;
@@ -516,11 +581,11 @@ export class WorkspaceSync {
 
   private async drain(epoch: number) {
     // Wait for queued changes to reach IndexedDB before issuing a remote mutation.
-    await waitForOfflineWrites();
+    await this.storage.waitForOfflineWrites();
     if (epoch !== this.epoch) return;
     await Promise.all([...this.queue.values()].map(async (mutation) => {
       if (mutation.kind !== "create_page" || this.pages.has(mutation.localId)) return;
-      const draft = await getOffline("pages", mutation.localId);
+      const draft = await this.storage.getOffline("pages", mutation.localId);
       if (epoch === this.epoch && draft && this.queue.get(mutation.queueId) === mutation && !this.pages.has(draft.id)) {
         this.pages.set(draft.id, draft);
       }
@@ -538,6 +603,7 @@ export class WorkspaceSync {
         })[0];
       if (!mutation || this.editTimer) return;
       this.sending = mutation;
+      this.publish();
       try {
         if (mutation.kind === "create_page") {
           if (!this.pages.has(mutation.localId)) throw new Error("The local draft could not be opened.");
@@ -552,7 +618,8 @@ export class WorkspaceSync {
           await this.reconcilePatch(mutation, page);
         } else {
           try {
-            await api.deletePage(mutation.pageId);
+            if (hasInspectorFlag()) await api.deletePage(mutation.pageId, mutation.title);
+            else await api.deletePage(mutation.pageId);
           } catch (error) {
             if (!(error instanceof ApiError && error.status === 404)) throw error;
           }
@@ -597,7 +664,7 @@ export class WorkspaceSync {
       if (this.tree) this.tree = updateTreePage(this.tree, page, localId);
     } else {
       changes.push(this.putMutation({
-        kind: "delete_page", queueId: "delete:" + remote.id, pageId: remote.id, attempts: 0, updatedAt: now(),
+        kind: "delete_page", queueId: "delete:" + remote.id, pageId: remote.id, title: remote.title, attempts: 0, updatedAt: now(),
       }));
     }
     for (const mutation of this.queue.values()) {
@@ -622,7 +689,7 @@ export class WorkspaceSync {
     }
     await this.persist([...changes, ...this.treeChange()]);
     if (active && epoch === this.epoch && selection === this.selection && routePageId() === localId) {
-      window.history.replaceState(window.history.state, "", route(remote.id));
+      window.history.replaceState(window.history.state, "", workspaceRoute(remote.id));
     }
   }
 

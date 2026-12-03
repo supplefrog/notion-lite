@@ -3,6 +3,7 @@ import type {
   BlockObjectRequest, PageIconRequest, PageObjectResponse, RichTextItemRequest,
   UpdateBlockParameters,
 } from "@notionhq/client";
+import { summarizeBlockPatch } from "../shared/block-diff";
 import {
   chunkRichTextSpans, editableBlockToNotionCreatePayload, editableBlockToNotionUpdatePayload,
   markdownToEditableBlocks, normalizeNotionIcon, normalizeNotionRichText, notionBlocksToCanonical,
@@ -223,7 +224,7 @@ export class NotionStore implements WorkspaceStore {
     return this.getPage(created.id);
   }
 
-  async patchPage(pageId: string, input: PatchPageRequest) {
+  async patchPage(pageId: string, input: PatchPageRequest, includeDiff = false) {
     const live = await this.retrievePage(pageId);
     checkConflict(live.last_edited_time, input);
     const blocks = await this.listBlocks(live.id);
@@ -261,7 +262,7 @@ export class NotionStore implements WorkspaceStore {
     await runInPairs(deletes, ({ blockId }) => write(() => this.notion.blocks.delete({ block_id: blockId })));
 
     const page = await this.getPage(live.id);
-    return { page, stats: { ...plan.stats, apiCalls } };
+    return { page, stats: { ...plan.stats, apiCalls }, ...(includeDiff && { diff: summarizeBlockPatch(plan, blocks) }) };
   }
 
   async deletePage(pageId: string) {

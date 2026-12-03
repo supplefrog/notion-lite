@@ -13,7 +13,7 @@ export interface WorkspaceStore {
   search(query: string, limit?: number): Promise<SearchResponse>;
   getPage(pageId: string): Promise<PageDetailResponse>;
   createPage(input: CreatePageRequest): Promise<PageDetailResponse>;
-  patchPage(pageId: string, input: PatchPageRequest): Promise<PatchPageResponse>;
+  patchPage(pageId: string, input: PatchPageRequest, includeDiff?: boolean): Promise<PatchPageResponse>;
   deletePage(pageId: string): Promise<DeletePageResponse>;
   getBlockImage(blockId: string): Promise<BlockImageResponse>;
   renderMockImageAsset?(blockId: string, expired: boolean): Response | null;

@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 
 export function BrandMark({ size }: { size: number }) {
-  return <img className="brand-mark" width={size} height={size} src="/icons/icon.svg" alt="" />;
+  return <img className="brand-mark" width={size} height={size} src={import.meta.env.BASE_URL + "icons/icon.svg"} alt="" />;
 }
 
 const NOTION_ICON = /^https:\/\/(?:www\.)?notion\.so\/icons\/[\w-]+_([a-z]+)\.svg(?:\?.*)?$/i;

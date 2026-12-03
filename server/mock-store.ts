@@ -1,3 +1,4 @@
+import { summarizeBlockPatch } from "../shared/block-diff";
 import { markdownToEditableBlocks, parseInlineRichText } from "../shared/notion-markdown";
 import type { CanonicalBlock, CreatePageRequest, EditableBlock, OpaqueBlock, PatchPageRequest, TreeResponse } from "../shared/types";
 import {
@@ -134,10 +135,11 @@ export class MockStore implements WorkspaceStore {
     return this.getPage(id);
   }
 
-  async patchPage(pageId: string, input: PatchPageRequest) {
+  async patchPage(pageId: string, input: PatchPageRequest, includeDiff = false) {
     const page = this.page(pageId);
     checkConflict(page.lastEditedTime, input);
     const plan = planPagePatch(page.blocks, input);
+    const diff = includeDiff ? summarizeBlockPatch(plan, page.blocks) : undefined;
     const blocks = page.blocks.slice();
     const inserted = new Map<number, string>();
     function findBlock(id: string) {
@@ -176,7 +178,7 @@ export class MockStore implements WorkspaceStore {
       page.title = title;
       page.lastEditedTime = new Date(Math.max(Date.now(), Date.parse(page.lastEditedTime) + 1)).toISOString();
     }
-    return { page: await this.getPage(pageId), stats: { ...plan.stats, apiCalls } };
+    return { page: await this.getPage(pageId), stats: { ...plan.stats, apiCalls }, ...(diff && { diff }) };
   }
 
   async deletePage(pageId: string) {

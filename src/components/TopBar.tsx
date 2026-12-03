@@ -12,10 +12,11 @@ export function SyncIndicator({ label, onRetry }: { label: SyncLabel; onRetry: (
 }
 
 export function TopBar({ toggleRef, mobile, sidebarOpen, onSidebar, breadcrumb, syncLabel, onRetry, hasPage,
-  editable, editing, onToggleEdit, onRefresh, onCopy, onArchive, scrolled }: {
+  editable, editing, onToggleEdit, onRefresh, onCopy, onArchive, onInspector, scrolled }: {
   toggleRef: RefObject<HTMLButtonElement | null>; mobile: boolean; sidebarOpen: boolean; onSidebar: () => void;
   breadcrumb: string; syncLabel: SyncLabel; onRetry: () => void; hasPage: boolean; editable: boolean;
   editing: boolean; scrolled: boolean; onToggleEdit: () => void; onRefresh: () => void; onCopy: () => void; onArchive: () => void;
+  onInspector?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -54,6 +55,7 @@ export function TopBar({ toggleRef, mobile, sidebarOpen, onSidebar, breadcrumb, 
     </button>
     <div className="breadcrumb" title={breadcrumb}>{breadcrumb}</div>
     <SyncIndicator label={syncLabel} onRetry={onRetry} />
+    {onInspector && <button className="inspector-trigger" type="button" aria-haspopup="dialog" onClick={onInspector}>Inspector</button>}
     {hasPage && <>
       {!mobile && <button type="button" className="mode-switch" data-editing={editing} disabled={!editable}
         aria-label={editing ? "Done editing" : "Edit note"} aria-pressed={editing} onClick={onToggleEdit}>
